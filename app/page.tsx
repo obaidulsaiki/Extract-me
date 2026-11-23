@@ -537,7 +537,7 @@ export default function ExtractMeEnterprise() {
   return (
     <div suppressHydrationWarning className="space-y-6 max-w-7xl mx-auto">
       {/* Toast Notification Container */}
-      <div suppressHydrationWarning className="fixed top-20 right-6 z-50 flex flex-col space-y-3 max-w-sm w-full pointer-events-none">
+      <div suppressHydrationWarning className="fixed top-24 right-6 z-50 flex flex-col space-y-3 max-w-sm w-full pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}
@@ -569,42 +569,6 @@ export default function ExtractMeEnterprise() {
             </button>
           </div>
         ))}
-      </div>
-
-      {/* Executive Command Overview Banner */}
-      <div className="bg-palette-navy border border-palette-teal/30 rounded-2xl p-6 sm:p-8 text-white shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-        <div className="space-y-2 max-w-2xl">
-          <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-md bg-palette-navy-light border border-palette-teal/40 text-xs font-semibold text-palette-aqua">
-            <span>Enterprise Pipeline • Production Active</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-snug">
-            Deterministic Financial Extraction & Cross-Validation
-          </h1>
-          <p className="text-xs sm:text-sm text-palette-aqua/80 leading-relaxed font-normal">
-            Ingest invoices, receipts, and multi-sheet ledgers with zero hallucination. Local Ollama Qwen 2.5 3B with greedy decoding (temperature 0.0000) and automated arithmetic verification.
-          </p>
-        </div>
-
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto">
-          <button
-            onClick={() => setCurrentView("upload")}
-            className="btn-teal px-6 py-3 text-xs font-bold flex items-center justify-center space-x-2 shadow-sm"
-          >
-            <Upload className="w-4 h-4" />
-            <span>Intake Document</span>
-          </button>
-          <button
-            onClick={() => {
-              fetchDocuments();
-              checkBackendHealth();
-              addToast("info", "Refreshed", "Live pipeline metrics synced.");
-            }}
-            className="px-5 py-3 rounded-lg border border-palette-teal/40 bg-palette-navy-light hover:bg-palette-teal/20 text-palette-aqua text-xs font-semibold flex items-center justify-center space-x-1.5 transition-colors"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Sync State</span>
-          </button>
-        </div>
       </div>
 
       {/* Executive KPI Metric Highlights */}
