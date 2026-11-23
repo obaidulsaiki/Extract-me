@@ -128,6 +128,14 @@ def process_document_job_sync(
         # 3. AI Information Extraction
         combined_text = "\n\n".join([p.text for p in parse_res.pages if p.text])
         extracted_invoice = extract_invoice_data(combined_text)
+        # Check if document was deleted while parsing
+        conn_chk = get_db_connection(db_path)
+        doc_exists = conn_chk.execute("SELECT 1 FROM documents WHERE id = ?", (document_id,)).fetchone()
+        conn_chk.close()
+        if not doc_exists:
+            logger.info(f"Document {document_id} was deleted during processing. Aborting job {job_id}.")
+            return
+
         save_extraction_record(document_id, extracted_invoice.model_dump(), db_path=db_path)
 
         update_job_status(job_id, "PROCESSING", 0.85, db_path=db_path)

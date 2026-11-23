@@ -71,6 +71,7 @@ class ManualCorrectionRequest(BaseModel):
     subtotal: Optional[float] = None
     tax_amount: Optional[float] = None
     total_amount: Optional[float] = None
+    line_items: Optional[List[Dict[str, Any]]] = None
     corrected_by: Optional[str] = "user"
 
 @app.get("/health")
@@ -186,6 +187,19 @@ async def correct_document_fields(document_id: str, correction: ManualCorrection
                     datetime.now(timezone.utc).isoformat()
                 ))
 
+    if correction.line_items is not None:
+        updates["line_items_json"] = json.dumps(correction.line_items)
+        audit_entries.append((
+            f"aud_{uuid.uuid4().hex[:12]}",
+            document_id,
+            "CORRECTION",
+            "line_items",
+            current.get("line_items_json") or "[]",
+            json.dumps(correction.line_items),
+            correction.corrected_by or "user",
+            datetime.now(timezone.utc).isoformat()
+        ))
+
     if updates:
         set_clause = ", ".join([f"{k} = ?" for k in updates.keys()])
         cursor.execute(f"UPDATE document_extractions SET {set_clause} WHERE document_id = ?", (*updates.values(), document_id))
@@ -227,6 +241,91 @@ async def correct_document_fields(document_id: str, correction: ManualCorrection
         conn2.close()
 
     return {"message": "Document corrected and re-validated successfully.", "document": get_document_details(document_id)}
+
+# Delete Document Endpoint
+@app.delete("/api/v1/documents/{document_id}")
+async def delete_document(document_id: str):
+    conn = get_db_connection()
+    with conn:
+        conn.execute("DELETE FROM document_extractions WHERE document_id = ?", (document_id,))
+        conn.execute("DELETE FROM document_validations WHERE document_id = ?", (document_id,))
+        conn.execute("DELETE FROM audit_logs WHERE document_id = ?", (document_id,))
+        conn.execute("DELETE FROM background_jobs WHERE document_id = ?", (document_id,))
+        cur = conn.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+        if cur.rowcount == 0:
+            conn.close()
+            raise HTTPException(status_code=404, detail=f"Document '{document_id}' not found.")
+    conn.close()
+    return {"status": "success", "message": f"Document '{document_id}' and all associated records deleted."}
+
+# Reprocess Document Endpoint
+@app.post("/api/v1/documents/{document_id}/reprocess")
+async def reprocess_document(document_id: str):
+    doc = get_document_details(document_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail=f"Document '{document_id}' not found.")
+    raw_text = doc.get("raw_text") or ""
+    if not raw_text:
+        raise HTTPException(status_code=400, detail="Cannot reprocess document without raw text.")
+
+    job_id = f"job_{uuid.uuid4().hex[:12]}"
+    conn = get_db_connection()
+    with conn:
+        conn.execute(
+            "INSERT INTO background_jobs (id, document_id, status, progress, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (job_id, document_id, "QUEUED", 0.15, datetime.now(timezone.utc).isoformat(), datetime.now(timezone.utc).isoformat())
+        )
+        conn.execute("UPDATE documents SET status = 'PROCESSING' WHERE id = ?", (document_id,))
+    conn.close()
+
+    import threading
+    def _worker():
+        try:
+            from python_service.queue.job_manager import update_job_status
+            from python_service.db.database import save_extraction_record, save_validation_record
+            update_job_status(job_id, "PROCESSING", 0.50)
+            extracted = extract_invoice_data(raw_text)
+            save_extraction_record(document_id, extracted.model_dump())
+            update_job_status(job_id, "PROCESSING", 0.80)
+            val = validate_invoice(extracted, doc.get("filename", "document"))
+            save_validation_record(document_id, val.model_dump())
+            final_status = "REVIEW_REQUIRED" if val.requires_manual_review else "COMPLETED"
+            c = get_db_connection()
+            with c:
+                c.execute("UPDATE documents SET status = ?, updated_at = ? WHERE id = ?", (final_status, datetime.now(timezone.utc).isoformat(), document_id))
+            c.close()
+            update_job_status(job_id, "COMPLETED", 1.0)
+        except Exception as e:
+            from python_service.queue.job_manager import update_job_status
+            update_job_status(job_id, "FAILED", 1.0, error=str(e))
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    return {"status": "success", "job_id": job_id, "message": "Reprocessing started in background."}
+
+# Cross-Document Reconciliation Endpoint
+class ReconcileDocIdsRequest(BaseModel):
+    invoice_doc_id: str
+    statement_doc_id: str
+
+@app.post("/api/v1/reconcile")
+async def reconcile_documents_endpoint(req: ReconcileDocIdsRequest):
+    inv_doc = get_document_details(req.invoice_doc_id)
+    stmt_doc = get_document_details(req.statement_doc_id)
+    if not inv_doc or not stmt_doc:
+        raise HTTPException(status_code=404, detail="One or both documents not found.")
+
+    from python_service.extraction.schemas import ExtractedInvoice
+    inv_data = ExtractedInvoice(**(inv_doc.get("extraction") or {}))
+    stmt_data = ExtractedInvoice(**(stmt_doc.get("extraction") or {}))
+
+    report = reconcile_cross_documents(
+        source_invoice=inv_data,
+        target_statement=stmt_data,
+        source_filename=inv_doc.get("filename", "Invoice"),
+        target_filename=stmt_doc.get("filename", "Statement")
+    )
+    return report.model_dump()
 
 # 6. Hybrid Search Endpoint
 @app.get("/api/v1/search")

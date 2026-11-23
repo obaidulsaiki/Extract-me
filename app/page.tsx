@@ -8,7 +8,6 @@ import {
   Image as ImageIcon,
   AlertTriangle,
   CheckCircle2,
-  Copy,
   Layers,
   Table as TableIcon,
   RefreshCw,
@@ -16,24 +15,28 @@ import {
   Check,
   Edit3,
   Save,
-  Clock,
-  Filter,
-  Eye,
-  ArrowRight,
   ShieldAlert,
-  SlidersHorizontal,
   X,
-  Server,
   Zap,
   Sparkles,
   ChevronRight,
   History,
-  FileCheck,
   Cpu,
   Download,
-  FolderOpen,
-  CheckCheck
+  Trash2,
+  Plus,
+  GitCompare,
+  ArrowRight,
+  FileCode,
+  FileCheck
 } from "lucide-react";
+
+interface LineItem {
+  description: string;
+  quantity: number;
+  unit_price: number;
+  total_price: number;
+}
 
 interface DocumentItem {
   id: string;
@@ -82,7 +85,7 @@ interface ExtractionData {
   subtotal?: number;
   tax_amount?: number;
   total_amount?: number;
-  line_items?: Array<{ description: string; quantity: number; unit_price: number; total_price: number }>;
+  line_items?: LineItem[];
   confidence_scores?: Record<string, number>;
   missing_fields?: string[];
   extraction_method?: string;
@@ -102,9 +105,25 @@ interface ToastMessage {
   message: string;
 }
 
+interface SampleFile {
+  filename: string;
+  title: string;
+  type: string;
+  desc: string;
+}
+
+interface ReconciliationResult {
+  source_doc: string;
+  target_doc: string;
+  is_reconciled: boolean;
+  match_score: number;
+  discrepancies: string[];
+  reconciled_fields: Record<string, any>;
+}
+
 export default function VacaskyDocumentIntelligence() {
   const [isMounted, setIsMounted] = useState(false);
-  const [currentView, setCurrentView] = useState<"upload" | "documents" | "inspector" | "search">("upload");
+  const [currentView, setCurrentView] = useState<"upload" | "documents" | "inspector" | "search" | "reconcile">("upload");
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [docDetail, setDocDetail] = useState<DocumentDetail | null>(null);
@@ -113,21 +132,36 @@ export default function VacaskyDocumentIntelligence() {
 
   // Upload state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobProgress, setJobProgress] = useState<number>(0);
   const [jobStatus, setJobStatus] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Sample files state
+  const [samples, setSamples] = useState<SampleFile[]>([]);
+  const [loadingSample, setLoadingSample] = useState<string | null>(null);
+
   // Correction form state
   const [editForm, setEditForm] = useState<ExtractionData>({});
   const [isSavingCorrection, setIsSavingCorrection] = useState(false);
+  const [isReprocessing, setIsReprocessing] = useState(false);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [searchStatusFilter, setSearchStatusFilter] = useState("");
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+
+  // Document list filter
+  const [statusFilter, setStatusFilter] = useState("");
+
+  // Reconciliation state
+  const [reconcileDocA, setReconcileDocA] = useState<string>("");
+  const [reconcileDocB, setReconcileDocB] = useState<string>("");
+  const [reconcileResult, setReconcileResult] = useState<ReconciliationResult | null>(null);
+  const [isReconciling, setIsReconciling] = useState(false);
 
   // Toast notifications
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -154,14 +188,6 @@ export default function VacaskyDocumentIntelligence() {
     }
   };
 
-  useEffect(() => {
-    setIsMounted(true);
-    checkBackendHealth();
-    fetchDocuments();
-    const interval = setInterval(checkBackendHealth, 15000);
-    return () => clearInterval(interval);
-  }, []);
-
   // Fetch document list
   const fetchDocuments = async () => {
     try {
@@ -174,6 +200,28 @@ export default function VacaskyDocumentIntelligence() {
       console.error("Failed to load documents", err);
     }
   };
+
+  // Fetch available sample files
+  const fetchSamples = async () => {
+    try {
+      const res = await fetch("/api/sample");
+      if (res.ok) {
+        const data = await res.json();
+        setSamples(data.samples || []);
+      }
+    } catch (err) {
+      console.error("Failed to load samples", err);
+    }
+  };
+
+  useEffect(() => {
+    setIsMounted(true);
+    checkBackendHealth();
+    fetchDocuments();
+    fetchSamples();
+    const interval = setInterval(checkBackendHealth, 15000);
+    return () => clearInterval(interval);
+  }, []);
 
   // Poll background job status
   useEffect(() => {
@@ -191,7 +239,7 @@ export default function VacaskyDocumentIntelligence() {
             clearInterval(interval);
             setActiveJobId(null);
             fetchDocuments();
-            addToast("success", "Processing Complete", `Document successfully ingested, verified, and indexed.`);
+            addToast("success", "Processing Complete", "Document parsed, verified, and indexed.");
             if (job.document_id) {
               setSelectedDocId(job.document_id);
               loadDocumentDetail(job.document_id);
@@ -220,7 +268,10 @@ export default function VacaskyDocumentIntelligence() {
         const data = await res.json();
         setDocDetail(data);
         if (data.extraction) {
-          setEditForm(data.extraction);
+          setEditForm({
+            ...data.extraction,
+            line_items: data.extraction.line_items ? [...data.extraction.line_items] : []
+          });
         }
       } else {
         addToast("error", "Document Error", "Unable to load document details.");
@@ -241,6 +292,24 @@ export default function VacaskyDocumentIntelligence() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       setSelectedFile(e.target.files[0]);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      setSelectedFile(e.dataTransfer.files[0]);
     }
   };
 
@@ -266,7 +335,7 @@ export default function VacaskyDocumentIntelligence() {
       if (res.ok && data.job_id) {
         setActiveJobId(data.job_id);
         setSelectedFile(null);
-        addToast("info", "Intake Queued", `Job #${data.job_id} scheduled for extraction.`);
+        addToast("info", "Intake Queued", `Job #${data.job_id.slice(0, 10)} scheduled for extraction.`);
       } else {
         addToast("error", "Upload Rejected", data.error || "Unable to queue document.");
       }
@@ -274,6 +343,69 @@ export default function VacaskyDocumentIntelligence() {
       addToast("error", "Service Offline", "Microservice on port 8000 is not reachable.");
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  const handleLoadSample = async (filename: string) => {
+    setLoadingSample(filename);
+    try {
+      const res = await fetch("/api/sample", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filename }),
+      });
+      const data = await res.json();
+      if (res.ok && data.job_id) {
+        setActiveJobId(data.job_id);
+        addToast("info", "Sample Queued", `Testing pipeline with ${filename}...`);
+      } else {
+        addToast("error", "Sample Load Failed", data.error || "Could not queue sample.");
+      }
+    } catch (err: any) {
+      addToast("error", "Error", err.message);
+    } finally {
+      setLoadingSample(null);
+    }
+  };
+
+  const handleDeleteDoc = async (id: string, name: string) => {
+    if (!confirm(`Are you sure you want to delete '${name}'? This removes all extracted data and search vectors.`)) {
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/documents/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        addToast("success", "Deleted", `Document '${name}' removed.`);
+        setDocuments((prev) => prev.filter((d) => d.id !== id));
+        if (selectedDocId === id) {
+          setSelectedDocId(null);
+          setDocDetail(null);
+        }
+      } else {
+        addToast("error", "Delete Failed", "Could not delete document.");
+      }
+    } catch (err: any) {
+      addToast("error", "Error", err.message);
+    }
+  };
+
+  const handleReprocess = async () => {
+    if (!selectedDocId) return;
+    setIsReprocessing(true);
+    try {
+      const res = await fetch(`/api/documents/${selectedDocId}/reprocess`, { method: "POST" });
+      const data = await res.json();
+      if (res.ok && data.job_id) {
+        setActiveJobId(data.job_id);
+        addToast("info", "Reprocessing Started", "Re-running LLM extraction and mathematical validation...");
+      } else {
+        addToast("error", "Reprocess Failed", data.error || "Unable to reprocess.");
+      }
+    } catch (err: any) {
+      addToast("error", "Error", err.message);
+    } finally {
+      setIsReprocessing(false);
     }
   };
 
@@ -304,12 +436,53 @@ export default function VacaskyDocumentIntelligence() {
     }
   };
 
+  const handleExportJSON = () => {
+    if (!docDetail) return;
+    const blob = new Blob([JSON.stringify(docDetail, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${docDetail.filename.replace(/\.[^/.]+$/, "")}_extracted.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    addToast("info", "Exported", "Extracted structured JSON downloaded.");
+  };
+
+  // Line item editing helpers
+  const handleAddLineItem = () => {
+    const newItem: LineItem = { description: "New Item", quantity: 1, unit_price: 0, total_price: 0 };
+    setEditForm((prev) => ({
+      ...prev,
+      line_items: [...(prev.line_items || []), newItem]
+    }));
+  };
+
+  const handleRemoveLineItem = (index: number) => {
+    setEditForm((prev) => ({
+      ...prev,
+      line_items: (prev.line_items || []).filter((_, i) => i !== index)
+    }));
+  };
+
+  const handleUpdateLineItem = (index: number, field: keyof LineItem, value: any) => {
+    setEditForm((prev) => {
+      const items = [...(prev.line_items || [])];
+      items[index] = { ...items[index], [field]: value };
+      if (field === "quantity" || field === "unit_price") {
+        const qty = field === "quantity" ? Number(value) || 0 : items[index].quantity;
+        const price = field === "unit_price" ? Number(value) || 0 : items[index].unit_price;
+        items[index].total_price = Number((qty * price).toFixed(2));
+      }
+      return { ...prev, line_items: items };
+    });
+  };
+
   const handleExecuteSearch = async () => {
     setIsSearching(true);
     try {
       const params = new URLSearchParams();
       if (searchQuery) params.set("q", searchQuery);
-      if (statusFilter) params.set("status", statusFilter);
+      if (searchStatusFilter) params.set("status", searchStatusFilter);
 
       const res = await fetch(`/api/search?${params.toString()}`);
       if (res.ok) {
@@ -320,6 +493,44 @@ export default function VacaskyDocumentIntelligence() {
       addToast("error", "Search Error", err.message);
     } finally {
       setIsSearching(false);
+    }
+  };
+
+  const handleRunReconciliation = async () => {
+    if (!reconcileDocA || !reconcileDocB) {
+      addToast("warning", "Select Documents", "Please select both an invoice and statement document to compare.");
+      return;
+    }
+    if (reconcileDocA === reconcileDocB) {
+      addToast("warning", "Select Different Documents", "Please select two distinct documents for reconciliation.");
+      return;
+    }
+
+    setIsReconciling(true);
+    try {
+      const res = await fetch("/api/reconcile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          invoice_doc_id: reconcileDocA,
+          statement_doc_id: reconcileDocB,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setReconcileResult(data);
+        addToast(
+          data.is_reconciled ? "success" : "warning",
+          data.is_reconciled ? "Reconciled" : "Discrepancy Found",
+          `Match Score: ${(Number(data.match_score || 0) * 100).toFixed(1)}%`
+        );
+      } else {
+        addToast("error", "Reconciliation Failed", data.error || "Unable to reconcile documents.");
+      }
+    } catch (err: any) {
+      addToast("error", "Error", err.message);
+    } finally {
+      setIsReconciling(false);
     }
   };
 
@@ -396,12 +607,18 @@ export default function VacaskyDocumentIntelligence() {
         <div className="absolute right-48 -top-24 w-64 h-64 rounded-full bg-blue-400/20 blur-3xl pointer-events-none" />
       </div>
 
-      {/* Vacasky Modern KPI Highlights */}
+      {/* Vacasky Interactive KPI Highlights */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
-        <div className="vacasky-surface p-6 rounded-3xl space-y-3">
+        <div
+          onClick={() => {
+            setStatusFilter("");
+            setCurrentView("documents");
+          }}
+          className="vacasky-surface p-6 rounded-3xl space-y-3 cursor-pointer hover:border-blue-400 hover:shadow-md transition-all group"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Repository</span>
-            <div className="p-2.5 rounded-2xl bg-blue-50 text-blue-600">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-blue-600">Repository</span>
+            <div className="p-2.5 rounded-2xl bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-all">
               <Layers className="w-5 h-5" />
             </div>
           </div>
@@ -409,13 +626,22 @@ export default function VacaskyDocumentIntelligence() {
             <span className="text-3xl font-extrabold text-slate-900 tracking-tight">{totalCount}</span>
             <span className="text-xs text-slate-500 font-medium">files indexed</span>
           </div>
-          <p className="text-xs text-slate-500">Persistent SQLite WAL storage</p>
+          <p className="text-xs text-slate-500 flex items-center space-x-1">
+            <span>Click to view all</span>
+            <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" />
+          </p>
         </div>
 
-        <div className="vacasky-surface p-6 rounded-3xl space-y-3">
+        <div
+          onClick={() => {
+            setStatusFilter("COMPLETED");
+            setCurrentView("documents");
+          }}
+          className="vacasky-surface p-6 rounded-3xl space-y-3 cursor-pointer hover:border-emerald-400 hover:shadow-md transition-all group"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Auto-Validated</span>
-            <div className="p-2.5 rounded-2xl bg-emerald-50 text-emerald-600">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-emerald-600">Auto-Validated</span>
+            <div className="p-2.5 rounded-2xl bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-all">
               <CheckCircle2 className="w-5 h-5" />
             </div>
           </div>
@@ -423,13 +649,22 @@ export default function VacaskyDocumentIntelligence() {
             <span className="text-3xl font-extrabold text-emerald-600 tracking-tight">{completedCount}</span>
             <span className="text-xs text-emerald-700 font-medium">100% Math Match</span>
           </div>
-          <p className="text-xs text-slate-500">Subtotal + Tax == Total verified</p>
+          <p className="text-xs text-slate-500 flex items-center space-x-1">
+            <span>Filter valid files</span>
+            <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" />
+          </p>
         </div>
 
-        <div className="vacasky-surface p-6 rounded-3xl space-y-3">
+        <div
+          onClick={() => {
+            setStatusFilter("REVIEW_REQUIRED");
+            setCurrentView("documents");
+          }}
+          className="vacasky-surface p-6 rounded-3xl space-y-3 cursor-pointer hover:border-amber-400 hover:shadow-md transition-all group"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Review Required</span>
-            <div className="p-2.5 rounded-2xl bg-amber-50 text-amber-600">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-amber-600">Review Required</span>
+            <div className="p-2.5 rounded-2xl bg-amber-50 text-amber-600 group-hover:bg-amber-600 group-hover:text-white transition-all">
               <AlertTriangle className="w-5 h-5" />
             </div>
           </div>
@@ -437,13 +672,22 @@ export default function VacaskyDocumentIntelligence() {
             <span className="text-3xl font-extrabold text-amber-600 tracking-tight">{reviewRequiredCount}</span>
             <span className="text-xs text-amber-700 font-medium">Discrepancy</span>
           </div>
-          <p className="text-xs text-slate-500">Held for human auditor review</p>
+          <p className="text-xs text-slate-500 flex items-center space-x-1">
+            <span>Inspect flagged files</span>
+            <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" />
+          </p>
         </div>
 
-        <div className="vacasky-surface p-6 rounded-3xl space-y-3">
+        <div
+          onClick={() => {
+            checkBackendHealth();
+            addToast("info", "Engine Status", backendOnline ? "FastAPI backend is responsive on port 8000." : "Microservice offline.");
+          }}
+          className="vacasky-surface p-6 rounded-3xl space-y-3 cursor-pointer hover:border-purple-400 hover:shadow-md transition-all group"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">AI LLM Engine</span>
-            <div className="p-2.5 rounded-2xl bg-purple-50 text-purple-600">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-purple-600">AI LLM Engine</span>
+            <div className="p-2.5 rounded-2xl bg-purple-50 text-purple-600 group-hover:bg-purple-600 group-hover:text-white transition-all">
               <Cpu className="w-5 h-5" />
             </div>
           </div>
@@ -452,9 +696,9 @@ export default function VacaskyDocumentIntelligence() {
             <span className="px-2 py-0.5 rounded-full text-[10px] bg-purple-100 text-purple-700 font-bold">TUNED</span>
           </div>
           <div className="flex items-center space-x-2">
-            <span className={`w-2 h-2 rounded-full ${backendOnline ? "bg-emerald-500" : "bg-rose-500"}`} />
+            <span className={`w-2 h-2 rounded-full ${backendOnline ? "bg-emerald-500 animate-pulse" : "bg-rose-500"}`} />
             <span className="text-xs text-slate-600 font-medium">
-              {backendOnline ? "Microservice Live (Port 8000)" : "Microservice Disconnected"}
+              {backendOnline ? "Microservice Live (8000)" : "Microservice Offline"}
             </span>
           </div>
         </div>
@@ -462,7 +706,7 @@ export default function VacaskyDocumentIntelligence() {
 
       {/* Vacasky Segmented Floating Navigation Bar */}
       <div className="flex items-center justify-between flex-wrap gap-4 p-2 bg-white rounded-full border border-slate-200/80 shadow-sm">
-        <div className="flex items-center space-x-1 sm:space-x-2">
+        <div className="flex items-center space-x-1 sm:space-x-2 overflow-x-auto">
           <button
             onClick={() => setCurrentView("upload")}
             className={`flex items-center space-x-2 px-5 py-2.5 rounded-full text-xs font-bold transition-all ${
@@ -495,11 +739,23 @@ export default function VacaskyDocumentIntelligence() {
                 : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/70"
             }`}
           >
-            <Eye className="w-4 h-4" />
+            <Edit3 className="w-4 h-4" />
             <span>Review Inspector</span>
             {selectedDocId && (
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse ml-0.5" />
             )}
+          </button>
+
+          <button
+            onClick={() => setCurrentView("reconcile")}
+            className={`flex items-center space-x-2 px-5 py-2.5 rounded-full text-xs font-bold transition-all ${
+              currentView === "reconcile"
+                ? "bg-blue-600 text-white shadow-md shadow-blue-600/25"
+                : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/70"
+            }`}
+          >
+            <GitCompare className="w-4 h-4" />
+            <span>Cross-Reconciliation</span>
           </button>
 
           <button
@@ -516,7 +772,11 @@ export default function VacaskyDocumentIntelligence() {
         </div>
 
         <button
-          onClick={fetchDocuments}
+          onClick={() => {
+            fetchDocuments();
+            checkBackendHealth();
+            addToast("info", "Refreshed", "Document records and engine status updated.");
+          }}
           className="flex items-center space-x-1.5 px-4 py-2 rounded-full text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-all mr-2"
         >
           <RefreshCw className="w-3.5 h-3.5" />
@@ -524,7 +784,7 @@ export default function VacaskyDocumentIntelligence() {
         </button>
       </div>
 
-      {/* VIEW 1: UPLOAD & INTAKE (Vacasky Clean Modern Card) */}
+      {/* VIEW 1: UPLOAD & INTAKE */}
       {currentView === "upload" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2 space-y-6">
@@ -539,11 +799,16 @@ export default function VacaskyDocumentIntelligence() {
                 </p>
               </div>
 
-              {/* Vacasky Clean Drag & Drop Area */}
+              {/* Working HTML5 Drag & Drop Area */}
               <div
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
                 className={`border-2 border-dashed rounded-3xl p-10 flex flex-col items-center justify-center cursor-pointer transition-all duration-300 ${
-                  selectedFile
+                  isDragging
+                    ? "border-blue-600 bg-blue-100/60 scale-[1.01]"
+                    : selectedFile
                     ? "border-blue-500 bg-blue-50/50"
                     : "border-slate-200 hover:border-blue-500/80 hover:bg-slate-50/80"
                 }`}
@@ -561,11 +826,22 @@ export default function VacaskyDocumentIntelligence() {
                 </div>
 
                 {selectedFile ? (
-                  <div className="text-center">
+                  <div className="text-center space-y-2">
                     <p className="text-base font-bold text-slate-900">{selectedFile.name}</p>
-                    <p className="text-xs text-blue-600 font-semibold mt-1">
+                    <p className="text-xs text-blue-600 font-semibold">
                       {(selectedFile.size / 1024).toFixed(1)} KB — Ready to Process
                     </p>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedFile(null);
+                      }}
+                      className="inline-flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-700"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Choose Different File</span>
+                    </button>
                   </div>
                 ) : (
                   <div className="text-center space-y-1.5">
@@ -579,7 +855,7 @@ export default function VacaskyDocumentIntelligence() {
                 )}
               </div>
 
-              {/* Supported format badges & submit */}
+              {/* Supported format badges & submit button */}
               <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
                 <div className="flex items-center space-x-2">
                   <span className="text-xs text-slate-400 font-medium">Formats:</span>
@@ -627,13 +903,45 @@ export default function VacaskyDocumentIntelligence() {
                   </div>
 
                   <div className="flex justify-between text-[11px] text-blue-700/80 font-medium">
-                    <span>1. Integrity & Magic-Bytes</span>
+                    <span>1. Magic-Bytes</span>
                     <span>2. Text & OCR</span>
                     <span>3. Qwen Extraction</span>
                     <span>4. Math Verification</span>
                   </div>
                 </div>
               )}
+
+              {/* 1-Click Benchmark Test Documents */}
+              <div className="pt-4 border-t border-slate-100 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center space-x-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Quick Test with Benchmark Datasets</span>
+                  </h4>
+                  <span className="text-[11px] text-slate-400">1-click test</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {samples.map((s) => (
+                    <div
+                      key={s.filename}
+                      onClick={() => handleLoadSample(s.filename)}
+                      className="p-3.5 rounded-2xl border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 cursor-pointer transition-all flex items-center justify-between group"
+                    >
+                      <div className="space-y-0.5 min-w-0 pr-2">
+                        <p className="text-xs font-bold text-slate-900 group-hover:text-blue-600 truncate">{s.title}</p>
+                        <p className="text-[11px] text-slate-500 truncate">{s.desc}</p>
+                      </div>
+                      <button
+                        disabled={loadingSample === s.filename}
+                        className="px-3 py-1.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 group-hover:bg-blue-600 group-hover:text-white transition-all flex-shrink-0"
+                      >
+                        {loadingSample === s.filename ? "Loading..." : "Test"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -651,7 +959,7 @@ export default function VacaskyDocumentIntelligence() {
               <div className="pt-2 border-t border-slate-100 space-y-3.5">
                 <div className="flex items-start space-x-3 text-xs">
                   <div className="p-1 rounded-full bg-blue-50 text-blue-600 mt-0.5">
-                    <CheckCheck className="w-3.5 h-3.5" />
+                    <Check className="w-3.5 h-3.5" />
                   </div>
                   <div>
                     <span className="font-bold text-slate-900">Schema Constraints:</span>
@@ -661,7 +969,7 @@ export default function VacaskyDocumentIntelligence() {
 
                 <div className="flex items-start space-x-3 text-xs">
                   <div className="p-1 rounded-full bg-blue-50 text-blue-600 mt-0.5">
-                    <CheckCheck className="w-3.5 h-3.5" />
+                    <Check className="w-3.5 h-3.5" />
                   </div>
                   <div>
                     <span className="font-bold text-slate-900">Mathematical Verification:</span>
@@ -671,7 +979,7 @@ export default function VacaskyDocumentIntelligence() {
 
                 <div className="flex items-start space-x-3 text-xs">
                   <div className="p-1 rounded-full bg-blue-50 text-blue-600 mt-0.5">
-                    <CheckCheck className="w-3.5 h-3.5" />
+                    <Check className="w-3.5 h-3.5" />
                   </div>
                   <div>
                     <span className="font-bold text-slate-900">Audit Trail History:</span>
@@ -681,31 +989,49 @@ export default function VacaskyDocumentIntelligence() {
               </div>
             </div>
 
-            {/* Quick Ingested List */}
+            {/* Quick Ingested List with Delete and Inspect */}
             <div className="vacasky-surface p-6 rounded-3xl space-y-3">
-              <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Recently Ingested</h4>
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Recently Ingested</h4>
+                <span className="text-[11px] text-slate-400 font-medium">{documents.length} total</span>
+              </div>
               <div className="divide-y divide-slate-100">
-                {documents.slice(0, 4).map((doc) => (
+                {documents.slice(0, 5).map((doc) => (
                   <div
                     key={doc.id}
-                    onClick={() => handleSelectDoc(doc.id)}
-                    className="py-3 flex items-center justify-between cursor-pointer hover:text-blue-600 transition-colors group"
+                    className="py-3 flex items-center justify-between group"
                   >
-                    <div className="flex items-center space-x-2.5 min-w-0">
+                    <div
+                      onClick={() => handleSelectDoc(doc.id)}
+                      className="flex items-center space-x-2.5 min-w-0 cursor-pointer flex-1"
+                    >
                       <FileText className="w-4 h-4 text-slate-400 group-hover:text-blue-600 flex-shrink-0" />
                       <span className="text-xs font-medium text-slate-700 truncate group-hover:text-blue-600">{doc.filename}</span>
                     </div>
-                    <span
-                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                        doc.status === "COMPLETED"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : doc.status === "REVIEW_REQUIRED"
-                          ? "bg-amber-50 text-amber-800"
-                          : "bg-rose-50 text-rose-700"
-                      }`}
-                    >
-                      {doc.status}
-                    </span>
+
+                    <div className="flex items-center space-x-2 ml-2">
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          doc.status === "COMPLETED"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : doc.status === "REVIEW_REQUIRED"
+                            ? "bg-amber-50 text-amber-800"
+                            : "bg-rose-50 text-rose-700"
+                        }`}
+                      >
+                        {doc.status === "COMPLETED" ? "VALID" : doc.status === "REVIEW_REQUIRED" ? "FLAGGED" : doc.status}
+                      </span>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteDoc(doc.id, doc.filename);
+                        }}
+                        className="text-slate-300 hover:text-rose-600 transition-colors p-1"
+                        title="Delete document"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -714,7 +1040,7 @@ export default function VacaskyDocumentIntelligence() {
         </div>
       )}
 
-      {/* VIEW 2: DOCUMENTS REPOSITORY (Vacasky Card Table) */}
+      {/* VIEW 2: DOCUMENTS REPOSITORY */}
       {currentView === "documents" && (
         <div className="vacasky-surface p-8 rounded-3xl space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -722,17 +1048,25 @@ export default function VacaskyDocumentIntelligence() {
               <h2 className="text-xl font-bold text-slate-900 tracking-tight">Indexed Documents Repository</h2>
               <p className="text-xs text-slate-500 mt-1">Review all financial documents stored in SQLite WAL database with extraction state.</p>
             </div>
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center space-x-3">
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="bg-slate-50 text-xs text-slate-700 font-semibold border border-slate-200 rounded-full px-4 py-2 outline-none focus:ring-2 focus:ring-blue-500"
               >
-                <option value="">All Statuses</option>
-                <option value="COMPLETED">Completed (Valid)</option>
-                <option value="REVIEW_REQUIRED">Review Required</option>
+                <option value="">All Statuses ({documents.length})</option>
+                <option value="COMPLETED">Completed / Valid ({completedCount})</option>
+                <option value="REVIEW_REQUIRED">Review Required ({reviewRequiredCount})</option>
                 <option value="FAILED">Failed</option>
               </select>
+
+              <button
+                onClick={() => setCurrentView("upload")}
+                className="flex items-center space-x-1.5 px-4 py-2 rounded-full text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-md shadow-blue-600/20"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Upload New</span>
+              </button>
             </div>
           </div>
 
@@ -746,7 +1080,7 @@ export default function VacaskyDocumentIntelligence() {
                   <th className="py-3.5 px-4">Pages / Sheets</th>
                   <th className="py-3.5 px-4">Validation Status</th>
                   <th className="py-3.5 px-4">Date</th>
-                  <th className="py-3.5 px-4 text-right">Action</th>
+                  <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
@@ -755,7 +1089,7 @@ export default function VacaskyDocumentIntelligence() {
                   .map((doc) => (
                     <tr
                       key={doc.id}
-                      className="hover:bg-blue-50/40 transition-colors cursor-pointer"
+                      className="hover:bg-blue-50/40 transition-colors cursor-pointer group"
                       onClick={() => handleSelectDoc(doc.id)}
                     >
                       <td className="py-4 px-4 font-bold text-slate-900 flex items-center space-x-2.5">
@@ -781,16 +1115,26 @@ export default function VacaskyDocumentIntelligence() {
                       <td className="py-4 px-4 text-slate-500">
                         {new Date(doc.created_at).toLocaleTimeString()}
                       </td>
-                      <td className="py-4 px-4 text-right">
+                      <td className="py-4 px-4 text-right space-x-2">
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
                             handleSelectDoc(doc.id);
                           }}
-                          className="inline-flex items-center space-x-1 text-blue-600 hover:text-blue-700 font-bold"
+                          className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-full text-blue-600 hover:bg-blue-50 font-bold"
                         >
                           <span>Inspect</span>
-                          <ChevronRight className="w-4 h-4" />
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteDoc(doc.id, doc.filename);
+                          }}
+                          className="p-1.5 rounded-full text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                          title="Delete document"
+                        >
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </td>
                     </tr>
@@ -826,223 +1170,316 @@ export default function VacaskyDocumentIntelligence() {
               <p className="text-sm font-semibold text-slate-700">Loading document metadata and extracted records...</p>
             </div>
           ) : docDetail ? (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Left Column: Raw Text & OCR (4 cols) */}
-              <div className="lg:col-span-4 vacasky-surface p-6 rounded-3xl space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
-                    <FileText className="w-4 h-4 text-blue-600" />
-                    <span>Raw Document Text</span>
-                  </h3>
-                  <span className="text-xs text-slate-400 font-mono font-medium">
-                    {docDetail.raw_text?.length || 0} chars
-                  </span>
-                </div>
-
-                <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 font-mono text-[11px] text-slate-700 h-[640px] overflow-y-auto whitespace-pre-wrap leading-relaxed select-text">
-                  {docDetail.raw_text || "[No raw text extracted]"}
-                </div>
-              </div>
-
-              {/* Middle Column: Extracted Entities Form (5 cols) */}
-              <div className="lg:col-span-5 vacasky-surface p-6 rounded-3xl space-y-5">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+            <div className="space-y-6">
+              {/* Header with actions */}
+              <div className="vacasky-surface p-6 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center space-x-3">
+                  <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200/60 flex items-center justify-center text-blue-600">
+                    <FileText className="w-6 h-6" />
+                  </div>
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
-                      <Edit3 className="w-4 h-4 text-blue-600" />
-                      <span>Extracted Financial Entities</span>
-                    </h3>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Verify or edit values. All changes write to the audit trail.
+                    <h3 className="text-base font-bold text-slate-900">{docDetail.filename}</h3>
+                    <p className="text-xs text-slate-500">
+                      ID: {docDetail.id} • {(docDetail.file_size / 1024).toFixed(1)} KB • {docDetail.total_pages} page(s)
                     </p>
                   </div>
+                </div>
+
+                <div className="flex items-center flex-wrap gap-2">
                   <button
-                    onClick={handleSaveCorrection}
-                    disabled={isSavingCorrection}
-                    className="flex items-center space-x-1.5 px-5 py-2.5 rounded-full text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 transition-all shadow-md shadow-blue-600/20"
+                    onClick={handleExportJSON}
+                    className="flex items-center space-x-1.5 px-4 py-2 rounded-full text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-all"
                   >
-                    {isSavingCorrection ? (
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Save className="w-3.5 h-3.5" />
-                    )}
-                    <span>Save & Re-Validate</span>
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export JSON</span>
                   </button>
-                </div>
 
-                {/* Form fields */}
-                <div className="grid grid-cols-2 gap-4 text-xs">
-                  <div>
-                    <label className="text-slate-500 text-[11px] font-semibold">Invoice Number</label>
-                    <input
-                      type="text"
-                      value={editForm.invoice_number || ""}
-                      onChange={(e) => setEditForm({ ...editForm, invoice_number: e.target.value })}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
+                  <button
+                    onClick={handleReprocess}
+                    disabled={isReprocessing || Boolean(activeJobId)}
+                    className="flex items-center space-x-1.5 px-4 py-2 rounded-full text-xs font-bold bg-purple-50 hover:bg-purple-100 text-purple-700 transition-all disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isReprocessing ? "animate-spin" : ""}`} />
+                    <span>Reprocess with AI</span>
+                  </button>
 
-                  <div>
-                    <label className="text-slate-500 text-[11px] font-semibold">Invoice Date</label>
-                    <input
-                      type="text"
-                      value={editForm.invoice_date || ""}
-                      onChange={(e) => setEditForm({ ...editForm, invoice_date: e.target.value })}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
-
-                  <div className="col-span-2">
-                    <label className="text-slate-500 text-[11px] font-semibold">Supplier / Vendor Name</label>
-                    <input
-                      type="text"
-                      value={editForm.supplier_name || ""}
-                      onChange={(e) => setEditForm({ ...editForm, supplier_name: e.target.value })}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-slate-500 text-[11px] font-semibold">Subtotal Amount</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={editForm.subtotal ?? ""}
-                      onChange={(e) => setEditForm({ ...editForm, subtotal: parseFloat(e.target.value) || 0 })}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-slate-500 text-[11px] font-semibold">Tax Amount</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={editForm.tax_amount ?? ""}
-                      onChange={(e) => setEditForm({ ...editForm, tax_amount: parseFloat(e.target.value) || 0 })}
-                      className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
-
-                  <div className="col-span-2">
-                    <label className="text-slate-500 text-[11px] font-semibold">Total Payable Amount</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={editForm.total_amount ?? ""}
-                      onChange={(e) => setEditForm({ ...editForm, total_amount: parseFloat(e.target.value) || 0 })}
-                      className="mt-1 w-full bg-blue-50/60 border border-blue-200 rounded-xl px-3 py-2 text-blue-900 font-mono font-bold text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
-                  </div>
-                </div>
-
-                {/* Line Items Table */}
-                <div className="pt-2">
-                  <h4 className="text-xs font-bold text-slate-800 flex items-center justify-between mb-2">
-                    <span className="flex items-center space-x-1.5">
-                      <TableIcon className="w-4 h-4 text-blue-600" />
-                      <span>Line Items ({editForm.line_items?.length || 0})</span>
-                    </span>
-                  </h4>
-
-                  <div className="max-h-56 overflow-y-auto rounded-2xl border border-slate-200 bg-white">
-                    <table className="w-full text-left text-[11px]">
-                      <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 font-semibold">
-                        <tr>
-                          <th className="py-2.5 px-3">Description</th>
-                          <th className="py-2.5 px-2 text-right">Qty</th>
-                          <th className="py-2.5 px-2 text-right">Unit $</th>
-                          <th className="py-2.5 px-3 text-right">Total $</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {editForm.line_items && editForm.line_items.length > 0 ? (
-                          editForm.line_items.map((item, idx) => (
-                            <tr key={idx} className="hover:bg-slate-50">
-                              <td className="py-2.5 px-3 text-slate-800 font-medium">{item.description}</td>
-                              <td className="py-2.5 px-2 text-right font-mono text-slate-600">{item.quantity}</td>
-                              <td className="py-2.5 px-2 text-right font-mono text-slate-600">${item.unit_price.toFixed(2)}</td>
-                              <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600">${item.total_price.toFixed(2)}</td>
-                            </tr>
-                          ))
-                        ) : (
-                          <tr>
-                            <td colSpan={4} className="py-4 text-center text-slate-400">
-                              No tabular line items parsed for this document.
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
+                  <button
+                    onClick={() => handleDeleteDoc(docDetail.id, docDetail.filename)}
+                    className="flex items-center space-x-1.5 px-4 py-2 rounded-full text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 transition-all"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
                 </div>
               </div>
 
-              {/* Right Column: Validation Gate & Audit Trail (3 cols) */}
-              <div className="lg:col-span-3 space-y-6">
-                {/* Validation Status Card */}
-                <div className="vacasky-surface p-6 rounded-3xl space-y-4">
+              {/* 3-Column Inspection Grid */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* Left Column: Raw Text & OCR (4 cols) */}
+                <div className="lg:col-span-4 vacasky-surface p-6 rounded-3xl space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
-                      <ShieldAlert className="w-4 h-4 text-blue-600" />
-                      <span>Validation Gate</span>
+                      <FileText className="w-4 h-4 text-blue-600" />
+                      <span>Raw Extracted Text</span>
                     </h3>
-                    <span
-                      className={`text-xs px-3 py-1 rounded-full font-bold ${
-                        docDetail.validation?.is_valid
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                          : "bg-rose-50 text-rose-700 border border-rose-200"
-                      }`}
-                    >
-                      {docDetail.validation?.is_valid ? "VALID" : "FLAGGED"}
+                    <span className="text-xs text-slate-400 font-mono font-medium">
+                      {docDetail.raw_text?.length || 0} chars
                     </span>
                   </div>
 
-                  <div className="space-y-2">
-                    {docDetail.validation?.rules?.map((rule, idx) => (
-                      <div
-                        key={idx}
-                        className={`p-3 rounded-2xl border text-xs space-y-1 ${
-                          rule.passed
-                            ? "bg-emerald-50/60 border-emerald-200 text-emerald-950"
-                            : "bg-rose-50/60 border-rose-200 text-rose-950"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between font-bold">
-                          <span>{rule.rule_name}</span>
-                          <span>{rule.passed ? "PASS" : "FAIL"}</span>
-                        </div>
-                        <p className="text-[11px] text-slate-600 leading-snug">{rule.message}</p>
-                      </div>
-                    ))}
+                  <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 font-mono text-[11px] text-slate-700 h-[640px] overflow-y-auto whitespace-pre-wrap leading-relaxed select-text">
+                    {docDetail.raw_text || "[No raw text extracted]"}
                   </div>
                 </div>
 
-                {/* Audit Trail Card */}
-                <div className="vacasky-surface p-6 rounded-3xl space-y-3">
-                  <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center space-x-2">
-                    <History className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Audit Trail Log</span>
-                  </h4>
+                {/* Middle Column: Extracted Entities Form (5 cols) */}
+                <div className="lg:col-span-5 vacasky-surface p-6 rounded-3xl space-y-5">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
+                        <Edit3 className="w-4 h-4 text-blue-600" />
+                        <span>Extracted Financial Entities</span>
+                      </h3>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Verify or edit values. All changes write to the audit trail.
+                      </p>
+                    </div>
+                    <button
+                      onClick={handleSaveCorrection}
+                      disabled={isSavingCorrection}
+                      className="flex items-center space-x-1.5 px-5 py-2.5 rounded-full text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 transition-all shadow-md shadow-blue-600/20"
+                    >
+                      {isSavingCorrection ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      <span>Save & Re-Validate</span>
+                    </button>
+                  </div>
 
-                  <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 text-[11px]">
-                    {docDetail.audit_logs && docDetail.audit_logs.length > 0 ? (
-                      docDetail.audit_logs.map((log) => (
-                        <div key={log.id} className="py-2.5 space-y-1">
-                          <div className="flex items-center justify-between text-slate-500">
-                            <span className="font-mono font-bold text-blue-600">{log.field_name}</span>
-                            <span>{new Date(log.timestamp).toLocaleTimeString()}</span>
+                  {/* Form fields */}
+                  <div className="grid grid-cols-2 gap-4 text-xs">
+                    <div>
+                      <label className="text-slate-500 text-[11px] font-semibold">Invoice Number</label>
+                      <input
+                        type="text"
+                        value={editForm.invoice_number || ""}
+                        onChange={(e) => setEditForm({ ...editForm, invoice_number: e.target.value })}
+                        placeholder="e.g. INV-2026-001"
+                        className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-slate-500 text-[11px] font-semibold">Invoice Date</label>
+                      <input
+                        type="text"
+                        value={editForm.invoice_date || ""}
+                        onChange={(e) => setEditForm({ ...editForm, invoice_date: e.target.value })}
+                        placeholder="YYYY-MM-DD"
+                        className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+
+                    <div className="col-span-2">
+                      <label className="text-slate-500 text-[11px] font-semibold">Supplier / Vendor Name</label>
+                      <input
+                        type="text"
+                        value={editForm.supplier_name || ""}
+                        onChange={(e) => setEditForm({ ...editForm, supplier_name: e.target.value })}
+                        placeholder="e.g. Nexus Cloud Technologies"
+                        className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-slate-500 text-[11px] font-semibold">Subtotal Amount</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={editForm.subtotal ?? ""}
+                        onChange={(e) => setEditForm({ ...editForm, subtotal: parseFloat(e.target.value) || 0 })}
+                        placeholder="0.00"
+                        className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-slate-500 text-[11px] font-semibold">Tax Amount</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={editForm.tax_amount ?? ""}
+                        onChange={(e) => setEditForm({ ...editForm, tax_amount: parseFloat(e.target.value) || 0 })}
+                        placeholder="0.00"
+                        className="mt-1 w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-900 font-mono font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+
+                    <div className="col-span-2">
+                      <label className="text-slate-500 text-[11px] font-semibold">Total Payable Amount</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={editForm.total_amount ?? ""}
+                        onChange={(e) => setEditForm({ ...editForm, total_amount: parseFloat(e.target.value) || 0 })}
+                        placeholder="0.00"
+                        className="mt-1 w-full bg-blue-50/60 border border-blue-200 rounded-xl px-3 py-2 text-blue-900 font-mono font-bold text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Interactive Editable Line Items Table */}
+                  <div className="pt-2">
+                    <div className="flex items-center justify-between mb-2">
+                      <h4 className="text-xs font-bold text-slate-800 flex items-center space-x-1.5">
+                        <TableIcon className="w-4 h-4 text-blue-600" />
+                        <span>Line Items ({editForm.line_items?.length || 0})</span>
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={handleAddLineItem}
+                        className="flex items-center space-x-1 px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 hover:bg-blue-100 transition-all"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add Item</span>
+                      </button>
+                    </div>
+
+                    <div className="max-h-64 overflow-y-auto rounded-2xl border border-slate-200 bg-white">
+                      <table className="w-full text-left text-[11px]">
+                        <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 font-semibold sticky top-0">
+                          <tr>
+                            <th className="py-2.5 px-3">Description</th>
+                            <th className="py-2.5 px-2 text-right">Qty</th>
+                            <th className="py-2.5 px-2 text-right">Unit $</th>
+                            <th className="py-2.5 px-2 text-right">Total $</th>
+                            <th className="py-2.5 px-2 text-center w-8"></th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {editForm.line_items && editForm.line_items.length > 0 ? (
+                            editForm.line_items.map((item, idx) => (
+                              <tr key={idx} className="hover:bg-slate-50">
+                                <td className="py-2 px-3">
+                                  <input
+                                    type="text"
+                                    value={item.description}
+                                    onChange={(e) => handleUpdateLineItem(idx, "description", e.target.value)}
+                                    className="w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-none font-medium text-slate-800"
+                                  />
+                                </td>
+                                <td className="py-2 px-2 text-right">
+                                  <input
+                                    type="number"
+                                    value={item.quantity}
+                                    onChange={(e) => handleUpdateLineItem(idx, "quantity", e.target.value)}
+                                    className="w-14 text-right bg-transparent border-b border-transparent focus:border-blue-500 outline-none font-mono text-slate-600"
+                                  />
+                                </td>
+                                <td className="py-2 px-2 text-right">
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    value={item.unit_price}
+                                    onChange={(e) => handleUpdateLineItem(idx, "unit_price", e.target.value)}
+                                    className="w-20 text-right bg-transparent border-b border-transparent focus:border-blue-500 outline-none font-mono text-slate-600"
+                                  />
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono font-bold text-emerald-600">
+                                  ${Number(item.total_price || 0).toFixed(2)}
+                                </td>
+                                <td className="py-2 px-2 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveLineItem(idx)}
+                                    className="text-slate-300 hover:text-rose-600 transition-colors"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </td>
+                              </tr>
+                            ))
+                          ) : (
+                            <tr>
+                              <td colSpan={5} className="py-4 text-center text-slate-400">
+                                No line items entered. Click "+ Add Item" to define items.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Column: Validation Gate & Audit Trail (3 cols) */}
+                <div className="lg:col-span-3 space-y-6">
+                  {/* Validation Status Card */}
+                  <div className="vacasky-surface p-6 rounded-3xl space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
+                        <ShieldAlert className="w-4 h-4 text-blue-600" />
+                        <span>Validation Gate</span>
+                      </h3>
+                      <span
+                        className={`text-xs px-3 py-1 rounded-full font-bold ${
+                          docDetail.validation?.is_valid
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : "bg-rose-50 text-rose-700 border border-rose-200"
+                        }`}
+                      >
+                        {docDetail.validation?.is_valid ? "VALID" : "FLAGGED"}
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {docDetail.validation?.rules?.map((rule, idx) => (
+                        <div
+                          key={idx}
+                          className={`p-3 rounded-2xl border text-xs space-y-1 ${
+                            rule.passed
+                              ? "bg-emerald-50/60 border-emerald-200 text-emerald-950"
+                              : "bg-rose-50/60 border-rose-200 text-rose-950"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-bold">
+                            <span>{rule.rule_name}</span>
+                            <span>{rule.passed ? "PASS" : "FAIL"}</span>
                           </div>
-                          <div className="text-slate-800">
-                            <span className="line-through text-rose-500 mr-2">{log.old_value || "null"}</span>
-                            <span className="text-emerald-600 font-bold">{log.new_value}</span>
-                          </div>
-                          <div className="text-[10px] text-slate-400">By: {log.performed_by}</div>
+                          <p className="text-[11px] text-slate-600 leading-snug">{rule.message}</p>
                         </div>
-                      ))
-                    ) : (
-                      <p className="py-3 text-slate-400 text-center">No manual edits recorded yet.</p>
-                    )}
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Audit Trail Card */}
+                  <div className="vacasky-surface p-6 rounded-3xl space-y-3">
+                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center space-x-2">
+                      <History className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Audit Trail Log</span>
+                    </h4>
+
+                    <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 text-[11px]">
+                      {docDetail.audit_logs && docDetail.audit_logs.length > 0 ? (
+                        docDetail.audit_logs.map((log) => (
+                          <div key={log.id} className="py-2.5 space-y-1">
+                            <div className="flex items-center justify-between text-slate-500">
+                              <span className="font-mono font-bold text-blue-600">{log.field_name}</span>
+                              <span>{new Date(log.timestamp).toLocaleTimeString()}</span>
+                            </div>
+                            <div className="text-slate-800 break-words">
+                              <span className="line-through text-rose-500 mr-2">{log.old_value || "null"}</span>
+                              <span className="text-emerald-600 font-bold">{log.new_value}</span>
+                            </div>
+                            <div className="text-[10px] text-slate-400">By: {log.performed_by}</div>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="py-3 text-slate-400 text-center">No manual edits recorded yet.</p>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1051,7 +1488,159 @@ export default function VacaskyDocumentIntelligence() {
         </div>
       )}
 
-      {/* VIEW 4: HYBRID SEARCH (Vacasky Clean Search Bar) */}
+      {/* VIEW 4: CROSS-FILE RECONCILIATION */}
+      {currentView === "reconcile" && (
+        <div className="vacasky-surface p-8 sm:p-10 rounded-3xl space-y-6">
+          <div className="max-w-2xl">
+            <h2 className="text-xl font-bold text-slate-900 tracking-tight flex items-center space-x-2.5">
+              <GitCompare className="w-5 h-5 text-blue-600" />
+              <span>Cross-Document Financial Reconciliation</span>
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 mt-1">
+              Select an Invoice and a Bank Statement / Ledger to verify cross-system matching of amounts, dates, and item charges.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="p-6 rounded-3xl border border-slate-200 bg-slate-50/50 space-y-3">
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">Source Document A (e.g. Invoice PDF)</label>
+              <select
+                value={reconcileDocA}
+                onChange={(e) => setReconcileDocA(e.target.value)}
+                className="w-full bg-white border border-slate-200 rounded-2xl px-4 py-3 text-xs font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Choose Document A...</option>
+                {documents.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.filename} ({d.file_type}, {d.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="p-6 rounded-3xl border border-slate-200 bg-slate-50/50 space-y-3">
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider block">Target Document B (e.g. Statement XLSX)</label>
+              <select
+                value={reconcileDocB}
+                onChange={(e) => setReconcileDocB(e.target.value)}
+                className="w-full bg-white border border-slate-200 rounded-2xl px-4 py-3 text-xs font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Choose Document B...</option>
+                {documents.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.filename} ({d.file_type}, {d.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              onClick={handleRunReconciliation}
+              disabled={isReconciling || !reconcileDocA || !reconcileDocB}
+              className="flex items-center space-x-2 px-8 py-3.5 rounded-full text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 transition-all shadow-md shadow-blue-600/20"
+            >
+              {isReconciling ? <RefreshCw className="w-4 h-4 animate-spin" /> : <GitCompare className="w-4 h-4" />}
+              <span>Execute Cross-Reconciliation</span>
+            </button>
+          </div>
+
+          {/* Reconciliation Output */}
+          {reconcileResult && (
+            <div className="pt-6 border-t border-slate-100 space-y-6">
+              <div className="flex items-center justify-between p-6 rounded-3xl bg-slate-50 border border-slate-200">
+                <div className="space-y-1">
+                  <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Reconciliation Comparison</span>
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    {reconcileResult.source_doc} <span className="text-blue-600 font-bold">vs</span> {reconcileResult.target_doc}
+                  </h3>
+                </div>
+                <span
+                  className={`text-xs px-4 py-1.5 rounded-full font-bold ${
+                    reconcileResult.is_reconciled
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-amber-100 text-amber-800"
+                  }`}
+                >
+                  {reconcileResult.is_reconciled ? "RECONCILED" : "DISCREPANCY"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-1">
+                  <span className="text-slate-400 block font-semibold uppercase text-[10px]">Match Score</span>
+                  <span className="text-2xl font-black text-blue-600 font-mono">
+                    {(Number(reconcileResult.match_score || 0) * 100).toFixed(1)}%
+                  </span>
+                </div>
+                <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-1">
+                  <span className="text-slate-400 block font-semibold uppercase text-[10px]">Reconciled Fields</span>
+                  <span className="text-2xl font-black text-emerald-600 font-mono">
+                    {Object.keys(reconcileResult.reconciled_fields || {}).length}
+                  </span>
+                </div>
+                <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-1">
+                  <span className="text-slate-400 block font-semibold uppercase text-[10px]">Discrepancies Flagged</span>
+                  <span className={`text-2xl font-black font-mono ${reconcileResult.discrepancies.length === 0 ? "text-emerald-600" : "text-amber-600"}`}>
+                    {reconcileResult.discrepancies.length}
+                  </span>
+                </div>
+              </div>
+
+              {/* Discrepancies */}
+              {reconcileResult.discrepancies.length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold text-amber-800 uppercase tracking-wider flex items-center space-x-1.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-600" />
+                    <span>Discrepancies Requiring Review:</span>
+                  </h4>
+                  <div className="space-y-2">
+                    {reconcileResult.discrepancies.map((disc, i) => (
+                      <div key={i} className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 text-amber-950 text-xs font-medium">
+                        {disc}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Matched Fields Table */}
+              {Object.keys(reconcileResult.reconciled_fields || {}).length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Matched Fields:</h4>
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                        <tr>
+                          <th className="py-2.5 px-4">Field</th>
+                          <th className="py-2.5 px-4">Reconciled Value</th>
+                          <th className="py-2.5 px-4 text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {Object.entries(reconcileResult.reconciled_fields || {}).map(([key, val]) => (
+                          <tr key={key}>
+                            <td className="py-3 px-4 font-mono font-bold text-blue-600">{key}</td>
+                            <td className="py-3 px-4 text-slate-800 font-medium">{String(val)}</td>
+                            <td className="py-3 px-4 text-right">
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                MATCH
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* VIEW 5: HYBRID SEARCH */}
       {currentView === "search" && (
         <div className="vacasky-surface p-8 sm:p-10 rounded-3xl space-y-6">
           <div className="max-w-2xl">
@@ -1077,6 +1666,17 @@ export default function VacaskyDocumentIntelligence() {
               />
             </div>
 
+            <select
+              value={searchStatusFilter}
+              onChange={(e) => setSearchStatusFilter(e.target.value)}
+              className="bg-slate-50 text-xs text-slate-700 font-semibold border border-slate-200 rounded-full px-4 py-3.5 outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">All Statuses</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="REVIEW_REQUIRED">Review Required</option>
+              <option value="FAILED">Failed</option>
+            </select>
+
             <button
               onClick={handleExecuteSearch}
               disabled={isSearching}
@@ -1089,47 +1689,63 @@ export default function VacaskyDocumentIntelligence() {
 
           {/* Results list */}
           <div className="pt-4 space-y-3">
-            <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-              Search Results ({searchResults.length})
-            </h4>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {searchResults.map((res) => (
-                <div
-                  key={res.id}
-                  onClick={() => handleSelectDoc(res.id)}
-                  className="vacasky-card p-6 rounded-3xl cursor-pointer space-y-3"
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                Search Results ({searchResults.length})
+              </h4>
+              {searchResults.length > 0 && (
+                <button
+                  onClick={() => setSearchResults([])}
+                  className="text-xs text-slate-400 hover:text-slate-600"
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-900 truncate max-w-xs">{res.filename}</span>
-                    <span className="px-3 py-1 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200/60 font-mono">
-                      Match: {(res.search_score * 100).toFixed(1)}%
-                    </span>
-                  </div>
+                  Clear Results
+                </button>
+              )}
+            </div>
 
-                  <div className="grid grid-cols-2 gap-3 text-xs text-slate-600">
-                    <div>
-                      <span className="text-[10px] text-slate-400 font-semibold block uppercase">Vendor</span>
-                      <span className="text-slate-900 font-bold truncate block">{res.supplier_name || "—"}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-400 font-semibold block uppercase">Invoice #</span>
-                      <span className="text-slate-900 font-mono font-bold block">{res.invoice_number || "—"}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-400 font-semibold block uppercase">Date</span>
-                      <span className="text-slate-700 block">{res.invoice_date || "—"}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-400 font-semibold block uppercase">Total</span>
-                      <span className="text-emerald-600 font-extrabold text-sm block">
-                        {res.total_amount ? `$${res.total_amount.toFixed(2)}` : "—"}
+            {searchResults.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-8">
+                {searchQuery ? "No documents matched your search query." : "Type a query above to search structured fields or raw text."}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {searchResults.map((res) => (
+                  <div
+                    key={res.id}
+                    onClick={() => handleSelectDoc(res.id)}
+                    className="vacasky-card p-6 rounded-3xl cursor-pointer space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-900 truncate max-w-xs">{res.filename}</span>
+                      <span className="px-3 py-1 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200/60 font-mono">
+                        Match: {(Number(res.search_score || 0) * 100).toFixed(1)}%
                       </span>
                     </div>
+
+                    <div className="grid grid-cols-2 gap-3 text-xs text-slate-600">
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-semibold block uppercase">Vendor</span>
+                        <span className="text-slate-900 font-bold truncate block">{res.supplier_name || "—"}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-semibold block uppercase">Invoice #</span>
+                        <span className="text-slate-900 font-mono font-bold block">{res.invoice_number || "—"}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-semibold block uppercase">Date</span>
+                        <span className="text-slate-700 block">{res.invoice_date || "—"}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 font-semibold block uppercase">Total</span>
+                        <span className="text-emerald-600 font-extrabold text-sm block">
+                          {res.total_amount ? `$${Number(res.total_amount).toFixed(2)}` : "—"}
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
