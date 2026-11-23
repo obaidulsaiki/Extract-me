@@ -1,89 +1,34 @@
-services:
-  # Next.js 15 Interactive Web Application & API Proxy
-  frontend:
-    build:
-      context: .
-      dockerfile: Dockerfile.frontend
-    container_name: doc_intelligence_frontend
-    restart: unless-stopped
-    ports:
-      - "3000:3000"
-    environment:
-      - NODE_ENV=production
-      - PYTHON_SERVICE_URL=http://backend:8000
-    depends_on:
-      backend:
-        condition: service_healthy
-    networks:
-      - doc_network
+version: '3.8'
 
-  # Python FastAPI Microservice & Ingestion Engine
+services:
   backend:
     build:
       context: .
       dockerfile: Dockerfile.backend
-    container_name: doc_intelligence_backend
+    container_name: extract-me-backend
     restart: unless-stopped
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=postgresql://docuser:docpassword@db:5432/docdb
-      - REDIS_URL=redis://redis:6379/0
+      - DATABASE_PATH=/app/data/doc_intelligence.db
       - OLLAMA_HOST=http://host.docker.internal:11434
-      - CHROMA_PERSIST_DIR=/app/data/chroma
     volumes:
-      - doc_storage:/app/data
-      - upload_storage:/app/uploads
-    depends_on:
-      - db
-      - redis
-    networks:
-      - doc_network
+      - backend_data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
-  # PostgreSQL 16 Database
-  db:
-    image: postgres:16-alpine
-    container_name: doc_intelligence_db
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: extract-me-frontend
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "3000:3000"
     environment:
-      - POSTGRES_USER=docuser
-      - POSTGRES_PASSWORD=docpassword
-      - POSTGRES_DB=docdb
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U docuser -d docdb"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - doc_network
-
-  # Redis Distributed Cache & Queue
-  redis:
-    image: redis:7-alpine
-    container_name: doc_intelligence_redis
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - doc_network
+      - PYTHON_SERVICE_URL=http://backend:8000
+    depends_on:
+      - backend
 
 volumes:
-  postgres_data:
-  redis_data:
-  doc_storage:
-  upload_storage:
-
-networks:
-  doc_network:
-    driver: bridge
+  backend_data:
