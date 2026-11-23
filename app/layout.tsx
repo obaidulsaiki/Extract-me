@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AI-Powered Document Intelligence System",
-  description: "End-to-end ingestion, OCR, structured extraction, cross-validation, and hybrid search.",
+  title: "DocIntelligence — Modern Financial Document Processing",
+  description: "AI-Powered document intake, optical parsing, structured entity extraction, and automated cross-verification.",
 };
 
 export default function RootLayout({
@@ -12,26 +12,42 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
-      <body className="min-h-screen bg-slate-950 text-slate-100 antialiased">
-        <header className="border-b border-slate-800 bg-slate-900/80 backdrop-blur px-6 py-4 sticky top-0 z-50 flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <div className="h-8 w-8 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white shadow-md shadow-indigo-500/20">
-              AI
+    <html lang="en">
+      <body className="min-h-screen bg-slate-50/70 text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900">
+        {/* Top Navbar in Vacasky Clean Modern Style */}
+        <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+          <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
+            {/* Logo & Brand */}
+            <div className="flex items-center space-x-3.5">
+              <div className="h-10 w-10 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center font-bold text-white shadow-md shadow-blue-500/25">
+                <span className="text-base font-black tracking-tight">DI</span>
+              </div>
+              <div>
+                <div className="flex items-center space-x-2">
+                  <span className="text-lg font-bold tracking-tight text-slate-900">DocIntelligence</span>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-600 border border-blue-200/60">
+                    Enterprise
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 font-normal">Next-Gen Document AI & Financial Extraction</p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-base font-semibold text-white tracking-tight">DocIntelligence Enterprise</h1>
-              <p className="text-xs text-slate-400">Financial Ingestion, OCR & Validation Engine</p>
+
+            {/* Quick Actions & Status Badge */}
+            <div className="flex items-center space-x-4">
+              <div className="hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-full bg-slate-100/80 border border-slate-200/80 text-xs font-medium text-slate-600">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span>FastAPI Microservice (Port 8000)</span>
+              </div>
+              <div className="hidden md:flex items-center space-x-2 px-3 py-1.5 rounded-full bg-blue-50/80 border border-blue-200/60 text-xs font-semibold text-blue-700">
+                <span>Model: Qwen 2.5 3B (Tuned)</span>
+              </div>
             </div>
-          </div>
-          <div className="flex items-center space-x-4">
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              <span className="w-1.5 h-1.5 mr-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
-              FastAPI Engine Online
-            </span>
           </div>
         </header>
-        <main className="max-w-7xl mx-auto p-6 md:p-8">
+
+        {/* Main Content Area */}
+        <main className="max-w-7xl mx-auto px-6 py-8 md:py-10">
           {children}
         </main>
       </body>
