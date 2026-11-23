@@ -1,14 +1,72 @@
-# Development startup script for AI Document Intelligence System
+﻿# AI Document Intelligence System - Local Development Runner (Windows PowerShell)
+# Launches both FastAPI (port 8000) and Next.js (port 3000) with zero external dependencies.
+
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "  Starting AI Document Intelligence System Services       " -ForegroundColor Cyan
+Write-Host "  AI-Powered Document Intelligence System - Local Runner" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
-# 1. Start Python Document Processor Microservice (Port 8000)
-Write-Host "[1/2] Starting Python Document Processor on port 8000..." -ForegroundColor Yellow
-$pythonProcess = Start-Process -FilePath "python" -ArgumentList "-m uvicorn python_service.main:app --host 127.0.0.1 --port 8000 --reload" -PassThru
+$RootPath = Split-Path -Parent $PSScriptRoot
+Set-Location $RootPath
 
-# 2. Start Next.js App (Port 3000)
-Write-Host "[2/2] Starting Next.js App Router on port 3000..." -ForegroundColor Green
-Write-Host "Open http://localhost:3000 in your browser." -ForegroundColor Cyan
+# 1. Check Python
+$PythonExe = (Get-Command python -ErrorAction SilentlyContinue).Source
+if (-not $PythonExe) {
+    Write-Error "Python 3 is required but not found in PATH."
+    exit 1
+}
+Write-Host "[✓] Python detected: $PythonExe" -ForegroundColor Green
 
-npm run dev
+# 2. Check Node
+$NodeExe = (Get-Command node -ErrorAction SilentlyContinue).Source
+if (-not $NodeExe) {
+    Write-Error "Node.js is required but not found in PATH."
+    exit 1
+}
+Write-Host "[✓] Node.js detected: $NodeExe" -ForegroundColor Green
+
+# 3. Launch Python FastAPI backend in background job
+Write-Host "[*] Starting Python FastAPI backend on http://localhost:8000..." -ForegroundColor Yellow
+$BackendProcess = Start-Process -FilePath "python" -ArgumentList "-m", "uvicorn", "python_service.main:app", "--host", "127.0.0.1", "--port", "8000" -PassThru
+
+# 4. Wait for backend healthcheck
+$MaxWait = 15
+$Elapsed = 0
+$BackendReady = $false
+while ($Elapsed -lt $MaxWait) {
+    Start-Sleep -Seconds 1
+    $Elapsed++
+    try {
+        $Response = Invoke-WebRequest -Uri "http://localhost:8000/api/v1/health" -UseBasicParsing -TimeoutSec 2
+        if ($Response.StatusCode -eq 200) {
+            $BackendReady = $true
+            break
+        }
+    } catch {
+        # Retry until ready
+    }
+}
+
+if ($BackendReady) {
+    Write-Host "[✓] FastAPI backend is LIVE at http://localhost:8000" -ForegroundColor Green
+} else {
+    Write-Warning "[!] FastAPI backend taking longer to start or logged an error. Proceeding with frontend..."
+}
+
+# 5. Start Next.js development server
+Write-Host "[*] Starting Next.js Web Application on http://localhost:3000..." -ForegroundColor Yellow
+Write-Host "==========================================================" -ForegroundColor Cyan
+Write-Host "  Interactive UI:  http://localhost:3000" -ForegroundColor Green
+Write-Host "  API Backend:     http://localhost:8000" -ForegroundColor Green
+Write-Host "  API Docs:        http://localhost:8000/docs" -ForegroundColor Green
+Write-Host "==========================================================" -ForegroundColor Cyan
+Write-Host "Press Ctrl+C to terminate both servers." -ForegroundColor Gray
+
+try {
+    npm run dev
+} finally {
+    Write-Host "`nStopping FastAPI background process..." -ForegroundColor Yellow
+    if ($BackendProcess -and -not $BackendProcess.HasExited) {
+        Stop-Process -Id $BackendProcess.Id -Force
+    }
+    Write-Host "All processes stopped cleanly." -ForegroundColor Green
+}
