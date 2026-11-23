@@ -1,4 +1,4 @@
-﻿# AI Document Intelligence System - Local Development Runner (Windows PowerShell)
+# AI Document Intelligence System - Local Development Runner (Windows PowerShell)
 # Launches both FastAPI (port 8000) and Next.js (port 3000) with zero external dependencies.
 
 Write-Host "==========================================================" -ForegroundColor Cyan
