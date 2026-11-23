@@ -38,10 +38,11 @@ JSON Schema:
 }
 """
 
-def extract_with_ollama(text: str, model: str = DEFAULT_MODEL, timeout: int = 45) -> Optional[Dict[str, Any]]:
+def extract_with_ollama(text: str, model: str = DEFAULT_MODEL, timeout: tuple = (1.5, 25.0)) -> Optional[Dict[str, Any]]:
     """
     Sends document text to local Ollama with JSON schema constraints.
     Returns parsed dictionary or None if Ollama is unreachable.
+    Uses (connect_timeout=1.5s, read_timeout=25s) to prevent hanging when Ollama is offline.
     """
     url = f"{OLLAMA_BASE_URL}/api/generate"
     payload = {
