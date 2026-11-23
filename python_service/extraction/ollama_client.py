@@ -1,3 +1,4 @@
+import os
 import json
 import logging
 import requests
@@ -5,8 +6,8 @@ from typing import Dict, Any, Optional
 
 logger = logging.getLogger("ollama-client")
 
-OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-DEFAULT_MODEL = "qwen2.5:3b"
+OLLAMA_BASE_URL = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
+DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5-invoice:3b")
 
 EXTRACTION_SYSTEM_PROMPT = """You are a strict, high-accuracy financial document information extractor.
 Analyze the provided document text and extract the structured financial data.
