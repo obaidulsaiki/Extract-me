@@ -11,6 +11,8 @@ from python_service.parsers.ocr_engine import extract_image_text
 from python_service.parsers.spreadsheet_parser import extract_spreadsheet
 from python_service.extraction.extractor import extract_invoice_data
 from python_service.extraction.schemas import ExtractedInvoice
+from python_service.validation.engine import validate_invoice, reconcile_cross_documents
+from python_service.validation.schemas import DocumentValidationReport, CrossDocumentReconciliation
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("document-processor")
@@ -43,10 +45,29 @@ class ExtractTextRequest(BaseModel):
     text: str
     model: Optional[str] = "qwen2.5:3b"
 
+class ReconcileRequest(BaseModel):
+    source_invoice: ExtractedInvoice
+    target_statement: ExtractedInvoice
+    source_name: Optional[str] = "Invoice.pdf"
+    target_name: Optional[str] = "Statement.xlsx"
+
 @app.post("/api/v1/extract", response_model=ExtractedInvoice)
 async def extract_from_text(req: ExtractTextRequest):
     logger.info(f"Extracting structured invoice data using model: {req.model}")
     return extract_invoice_data(req.text, model=req.model or "qwen2.5:3b")
+
+@app.post("/api/v1/validate", response_model=DocumentValidationReport)
+async def validate_document_data(invoice: ExtractedInvoice, filename: str = "document"):
+    return validate_invoice(invoice, filename)
+
+@app.post("/api/v1/reconcile", response_model=CrossDocumentReconciliation)
+async def reconcile_documents(req: ReconcileRequest):
+    return reconcile_cross_documents(
+        req.source_invoice,
+        req.target_statement,
+        req.source_name or "Invoice.pdf",
+        req.target_name or "Statement.xlsx"
+    )
 
 @app.post("/api/v1/parse", response_model=DocumentParseResult)
 async def parse_document(file: UploadFile = File(...), extract: bool = False):
@@ -95,12 +116,14 @@ async def parse_document(file: UploadFile = File(...), extract: bool = False):
                 error=f"Unsupported file extension: {ext}"
             )
 
-        # 3. Optional structured AI extraction
+        # 3. Optional structured AI extraction & validation
         if extract and parse_res and parse_res.status == "success":
             combined_text = "\n\n".join([p.text for p in parse_res.pages if p.text])
             if combined_text:
                 extracted_obj = extract_invoice_data(combined_text)
                 parse_res.extracted_data = extracted_obj.model_dump()
+                validation_report = validate_invoice(extracted_obj, filename)
+                parse_res.validation_report = validation_report.model_dump()
 
         return parse_res
 

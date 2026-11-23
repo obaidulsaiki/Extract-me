@@ -24,4 +24,5 @@ class DocumentParseResult(BaseModel):
     error: Optional[str] = None
     pages: List[PageContent] = Field(default_factory=list)
     extracted_data: Optional[Dict[str, Any]] = None
+    validation_report: Optional[Dict[str, Any]] = None
     raw_metadata: Dict[str, Any] = Field(default_factory=dict)
