@@ -44,9 +44,40 @@ export default function RootLayout({
           <nav suppressHydrationWarning className="max-w-7xl mx-auto px-6 md:px-8 h-24 flex items-center justify-between">
             {/* Logo & Brand */}
             <div suppressHydrationWarning className="flex items-center space-x-4">
-              <span className="h-12 w-12 rounded-xl bg-palette-teal flex items-center justify-center font-bold text-white shadow-sm">
-                <span className="text-lg font-black tracking-tight">EM</span>
-              </span>
+              <div className="h-12 w-12 rounded-xl overflow-hidden shadow-md shadow-palette-teal/20 flex-shrink-0">
+                <svg viewBox="0 0 64 64" fill="none" className="w-full h-full">
+                  <defs>
+                    <linearGradient id="navBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#0d324d" />
+                      <stop offset="100%" stopColor="#071b2b" />
+                    </linearGradient>
+                    <linearGradient id="navTealGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#22d3ee" />
+                      <stop offset="50%" stopColor="#167d8d" />
+                      <stop offset="100%" stopColor="#0e4b55" />
+                    </linearGradient>
+                    <linearGradient id="navFoldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#b9e4e8" />
+                      <stop offset="100%" stopColor="#167d8d" />
+                    </linearGradient>
+                    <linearGradient id="navBeamGrad" x1="0%" y1="50%" x2="100%" y2="50%">
+                      <stop offset="0%" stopColor="#22d3ee" stopOpacity="0" />
+                      <stop offset="50%" stopColor="#22d3ee" stopOpacity="0.9" />
+                      <stop offset="100%" stopColor="#22d3ee" stopOpacity="0" />
+                    </linearGradient>
+                  </defs>
+                  <rect width="64" height="64" rx="14" fill="url(#navBgGrad)" stroke="#167d8d" strokeWidth="1.5" />
+                  <path d="M18 13C16.8954 13 16 13.8954 16 15V49C16 50.1046 16.8954 51 18 51H46C47.1046 51 48 50.1046 48 49V23L38 13H18Z" fill="url(#navTealGrad)" fillOpacity="0.2" stroke="url(#navTealGrad)" strokeWidth="2" strokeLinejoin="round" />
+                  <path d="M38 13V21C38 22.1046 38.8954 23 40 23H48" stroke="url(#navFoldGrad)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M22 25H31" stroke="#b9e4e8" strokeWidth="2.5" strokeLinecap="round" />
+                  <path d="M22 32H28" stroke="#b9e4e8" strokeWidth="2.5" strokeLinecap="round" />
+                  <path d="M22 39H31" stroke="#b9e4e8" strokeWidth="2.5" strokeLinecap="round" />
+                  <path d="M22 25V39" stroke="#b9e4e8" strokeWidth="2.5" strokeLinecap="round" />
+                  <path d="M35 39V28L40 33L45 28V39" stroke="#22d3ee" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                  <line x1="12" y1="32" x2="52" y2="32" stroke="url(#navBeamGrad)" strokeWidth="1.5" />
+                  <circle cx="32" cy="32" r="2" fill="#ffffff" />
+                </svg>
+              </div>
               <div>
                 <div className="flex items-center space-x-2.5">
                   <span className="text-xl font-bold tracking-tight text-white">Extract me</span>
