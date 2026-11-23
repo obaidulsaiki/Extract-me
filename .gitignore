@@ -53,6 +53,14 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
+# AI Agent Frameworks, Internal Skills & Planning
+.agents/
+skills/
+.planning/
+.zoo/
+.cursor/
+.claude/
+
 # Environment Configurations & Secrets
 .env
 .env.local
