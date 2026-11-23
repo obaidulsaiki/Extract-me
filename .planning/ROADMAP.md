@@ -6,7 +6,7 @@ Build and deliver an enterprise-grade AI-Powered Document Intelligence System wi
 
 ## Phases
 
-- [ ] **Phase 1: Document Ingestion & Parsing Engine** - Multi-format file ingestion (PDF, images, spreadsheets) with digital extraction, OCR fallback, and corruption resilience.
+- [x] **Phase 1: Document Ingestion & Parsing Engine** - Multi-format file ingestion (PDF, images, spreadsheets) with digital extraction, OCR fallback, and corruption resilience.
 - [ ] **Phase 2: AI Information Extraction Pipeline** - Schema-constrained structured entity extraction (invoice metadata, amounts, line items) via Ollama without hallucinated data.
 - [ ] **Phase 3: Validation & Cross-Verification Engine** - Arithmetic consistency checks, missing fields detection, duplicate detection, and cross-file reconciliation (PDF vs PDF, PDF vs Excel).
 - [ ] **Phase 4: Database Architecture & Hybrid Search** - Relational data models (SQLite/PostgreSQL) and hybrid search (keyword full-text + ChromaDB/pgvector semantic embeddings).
@@ -30,9 +30,9 @@ Build and deliver an enterprise-grade AI-Powered Document Intelligence System wi
 **Plans**: TBD
 
 Plans:
-- [ ] 01-01: Implement file intake validator and digital PDF extractor (PyMuPDF / pdfplumber)
-- [ ] 01-02: Implement OCR fallback pipeline for scanned PDFs and image formats (JPG/PNG/TIFF)
-- [ ] 01-03: Implement spreadsheet parser (openpyxl/pandas) for multi-sheet workbooks and CSVs
+- [x] 01-01: Implement file intake validator and digital PDF extractor (PyMuPDF / pdfplumber)
+- [x] 01-02: Implement OCR fallback pipeline for scanned PDFs and image formats (JPG/PNG/TIFF)
+- [x] 01-03: Implement spreadsheet parser (openpyxl/pandas) for multi-sheet workbooks and CSVs
 
 ### Phase 2: AI Information Extraction Pipeline
 **Goal**: Implement the structured extraction pipeline using local Ollama (Qwen 2.5 3B) with strict JSON schema enforcement, prompt calibration, and confidence scoring across standard invoice fields.
@@ -155,7 +155,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Document Ingestion & Parsing Engine | 0/3 | Not started | - |
+| 1. Document Ingestion & Parsing Engine | 3/3 | Complete | 2026-11-23 |
 | 2. AI Information Extraction Pipeline | 0/3 | Not started | - |
 | 3. Validation & Cross-Verification Engine | 0/3 | Not started | - |
 | 4. Database Architecture & Hybrid Search | 0/3 | Not started | - |
