@@ -14,7 +14,7 @@ DEFAULT_DB_PATH = os.path.join(DB_DIR, "doc_intelligence.db")
 
 def get_db_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
     path = db_path or os.getenv("DATABASE_PATH", DEFAULT_DB_PATH)
-    conn = sqlite3.connect(path, check_same_thread=False)
+    conn = sqlite3.connect(path, timeout=30.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     # Enable Write-Ahead Logging (WAL) for high-concurrency read/write
     conn.execute("PRAGMA journal_mode=WAL;")
@@ -206,6 +206,9 @@ def get_document_details(document_id: str, db_path: Optional[str] = None) -> Opt
         doc["validation"] = val
     else:
         doc["validation"] = None
+
+    cursor.execute("SELECT * FROM audit_logs WHERE document_id = ? ORDER BY timestamp DESC", (document_id,))
+    doc["audit_logs"] = [dict(r) for r in cursor.fetchall()]
 
     conn.close()
     return doc

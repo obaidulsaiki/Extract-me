@@ -1,7 +1,9 @@
 import os
 import io
 import json
+import uuid
 import logging
+from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List
 from fastapi import FastAPI, UploadFile, File, HTTPException, Query, Body
 from fastapi.middleware.cors import CORSMiddleware
@@ -72,6 +74,7 @@ class ManualCorrectionRequest(BaseModel):
     corrected_by: Optional[str] = "user"
 
 @app.get("/health")
+@app.get("/api/v1/health")
 def health_check():
     return {
         "status": "ok",
@@ -82,7 +85,8 @@ def health_check():
 # 1. Asynchronous Ingestion & Job Creation
 @app.post("/api/v1/documents/upload")
 async def upload_document_async(file: UploadFile = File(...)):
-    filename = file.filename or "unknown"
+    raw_name = file.filename or "unknown"
+    filename = os.path.basename(raw_name)
     ext = os.path.splitext(filename)[1].lower()
     content_bytes = await file.read()
 

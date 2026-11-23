@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
     forwardFormData.append("file", blob, filename);
 
     try {
-      const response = await fetch(`${PYTHON_SERVICE_URL}/api/v1/parse`, {
+      const response = await fetch(`${PYTHON_SERVICE_URL}/api/v1/documents/upload`, {
         method: "POST",
         body: forwardFormData,
       });
@@ -61,8 +61,8 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const parseResult = await response.json();
-      return NextResponse.json(parseResult);
+      const uploadResult = await response.json();
+      return NextResponse.json(uploadResult);
     } catch (networkError: any) {
       return NextResponse.json(
         {

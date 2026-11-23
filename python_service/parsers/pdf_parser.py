@@ -1,7 +1,7 @@
 import io
 import logging
 from typing import List, Tuple
-import fitz  # PyMuPDF
+import pymupdf as fitz
 from python_service.schemas import DocumentParseResult, PageContent, TableData
 from python_service.parsers.ocr_engine import extract_image_text
 

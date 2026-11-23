@@ -1,8 +1,17 @@
 import unittest
 import os
+import io
 import tempfile
 import pymupdf
-from python_service.db.database import init_db, save_document_record, get_document_details
+from fastapi.testclient import TestClient
+from python_service.main import app
+from python_service.db.database import (
+    init_db,
+    save_document_record,
+    save_extraction_record,
+    save_validation_record,
+    get_document_details
+)
 from python_service.queue.job_manager import (
     init_job_tables,
     create_job,
@@ -17,9 +26,19 @@ class TestApiAndJobManager(unittest.TestCase):
         self.db_path = os.path.join(self.temp_dir.name, "test_jobs.db")
         init_db(self.db_path)
         init_job_tables(self.db_path)
+        self.client = TestClient(app)
 
     def tearDown(self):
         self.temp_dir.cleanup()
+
+    def test_health_endpoints(self):
+        res1 = self.client.get("/health")
+        self.assertEqual(res1.status_code, 200)
+        self.assertEqual(res1.json()["status"], "ok")
+
+        res2 = self.client.get("/api/v1/health")
+        self.assertEqual(res2.status_code, 200)
+        self.assertEqual(res2.json()["status"], "ok")
 
     def test_job_processing_lifecycle(self):
         # 1. Create digital PDF in memory
@@ -49,5 +68,28 @@ class TestApiAndJobManager(unittest.TestCase):
         self.assertEqual(doc_details["extraction"]["total_amount"], 950.0)
         self.assertIsNotNone(doc_details["validation"])
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_manual_correction_api(self):
+        doc_id = save_document_record("test_corr.pdf", ".pdf", 500, status="REVIEW_REQUIRED")
+        save_extraction_record(doc_id, {
+            "invoice_number": "INV-ORIG-001",
+            "invoice_date": "2026-01-01",
+            "supplier_name": "Original Supplier",
+            "total_amount": 100.0,
+            "currency": "USD"
+        })
+        save_validation_record(doc_id, {"is_valid": False, "requires_manual_review": True})
+
+        # Submit manual correction via API
+        payload = {
+            "invoice_number": "INV-CORRECTED-999",
+            "total_amount": 120.0,
+            "corrected_by": "qa_auditor"
+        }
+        res = self.client.put(f"/api/v1/documents/{doc_id}/correct", json=payload)
+        self.assertEqual(res.status_code, 200)
+
+        updated = get_document_details(doc_id)
+        self.assertEqual(updated["extraction"]["invoice_number"], "INV-CORRECTED-999")
+        self.assertEqual(updated["extraction"]["total_amount"], 120.0)
+        self.assertTrue(len(updated.get("audit_logs", [])) >= 2)
+        self.assertEqual(updated["audit_logs"][0]["performed_by"], "qa_auditor")
