@@ -1,0 +1,2 @@
+invoice_number,invoice_date,supplier_name,subtotal,tax_amount,total_amount
+CSV-8801,2026-02-15,Acme Telco,800.0,80.0,880.0

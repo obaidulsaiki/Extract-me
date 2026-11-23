@@ -1,0 +1,329 @@
+{
+  "pdf_01_clean.pdf": {
+    "category": "pdf",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "INV-2026-001",
+      "invoice_date": "2026-01-15",
+      "supplier_name": "Nexus Cloud Technologies",
+      "subtotal": 1400.0,
+      "tax_amount": 140.0,
+      "total_amount": 1540.0,
+      "line_items_count": 2
+    }
+  },
+  "pdf_02_multi_item.pdf": {
+    "category": "pdf",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "INV-2026-002",
+      "invoice_date": "2026-02-01",
+      "supplier_name": "Apex Analytics Consulting",
+      "subtotal": 3300.0,
+      "tax_amount": 330.0,
+      "total_amount": 3630.0,
+      "line_items_count": 3
+    }
+  },
+  "pdf_03_arithmetic_error.pdf": {
+    "category": "pdf",
+    "expected_status": "success",
+    "is_valid": false,
+    "expected_errors": [
+      "MATH_MISMATCH"
+    ],
+    "fields": {
+      "invoice_number": "INV-2026-003",
+      "invoice_date": "2026-02-10",
+      "supplier_name": "Vertex Hardware Solutions",
+      "subtotal": 5000.0,
+      "tax_amount": 500.0,
+      "total_amount": 6000.0,
+      "line_items_count": 1
+    }
+  },
+  "pdf_04_line_sum_mismatch.pdf": {
+    "category": "pdf",
+    "expected_status": "success",
+    "is_valid": false,
+    "expected_errors": [
+      "LINE_ITEM_SUM_MISMATCH"
+    ],
+    "fields": {
+      "invoice_number": "INV-2026-004",
+      "invoice_date": "2026-02-14",
+      "supplier_name": "Global Network Transport",
+      "subtotal": 2000.0,
+      "tax_amount": 200.0,
+      "total_amount": 2200.0,
+      "line_items_count": 2
+    }
+  },
+  "pdf_05_single_item.pdf": {
+    "category": "pdf",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "INV-2026-005",
+      "invoice_date": "2026-02-18",
+      "supplier_name": "CyberShield Defense Corp",
+      "subtotal": 8500.0,
+      "tax_amount": 850.0,
+      "total_amount": 9350.0,
+      "line_items_count": 1
+    }
+  },
+  "pdf_06_large_volume.pdf": {
+    "category": "pdf",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "INV-2026-006",
+      "invoice_date": "2026-02-20",
+      "supplier_name": "Quantum Compute Devices",
+      "subtotal": 30500.0,
+      "tax_amount": 3050.0,
+      "total_amount": 33550.0,
+      "line_items_count": 2
+    }
+  },
+  "pdf_07_zero_tax.pdf": {
+    "category": "pdf",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "INV-2026-007",
+      "invoice_date": "2026-02-22",
+      "supplier_name": "Global Tech Logistics",
+      "subtotal": 4200.0,
+      "tax_amount": 0.0,
+      "total_amount": 4200.0,
+      "line_items_count": 1
+    }
+  },
+  "pdf_08_duplicate_a.pdf": {
+    "category": "pdf",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "INV-2026-DUP99",
+      "invoice_date": "2026-02-25",
+      "supplier_name": "SaaS Platform Pro",
+      "subtotal": 1000.0,
+      "tax_amount": 100.0,
+      "total_amount": 1100.0,
+      "line_items_count": 1
+    }
+  },
+  "pdf_09_duplicate_b.pdf": {
+    "category": "pdf",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [
+      "DUPLICATE_INVOICE"
+    ],
+    "fields": {
+      "invoice_number": "INV-2026-DUP99",
+      "invoice_date": "2026-02-25",
+      "supplier_name": "SaaS Platform Pro",
+      "subtotal": 1000.0,
+      "tax_amount": 100.0,
+      "total_amount": 1100.0,
+      "line_items_count": 1
+    }
+  },
+  "pdf_10_negative_amount.pdf": {
+    "category": "pdf",
+    "expected_status": "success",
+    "is_valid": false,
+    "expected_errors": [
+      "NON_POSITIVE_TOTAL"
+    ],
+    "fields": {
+      "invoice_number": "INV-2026-010",
+      "invoice_date": "2026-02-28",
+      "supplier_name": "Cloud Billing Adjustments",
+      "subtotal": -500.0,
+      "tax_amount": 0.0,
+      "total_amount": -500.0,
+      "line_items_count": 1
+    }
+  },
+  "img_01_restaurant.png": {
+    "category": "image",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "RCP-5501",
+      "invoice_date": "2026-03-01",
+      "supplier_name": "Bistro Deluxe Catering",
+      "total_amount": 450.0,
+      "line_items_count": 1
+    }
+  },
+  "img_02_taxi.png": {
+    "category": "image",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "RCP-5502",
+      "invoice_date": "2026-03-02",
+      "supplier_name": "Metro Express Airport Shuttle",
+      "total_amount": 75.0,
+      "line_items_count": 1
+    }
+  },
+  "img_03_supplies.png": {
+    "category": "image",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "RCP-5503",
+      "invoice_date": "2026-03-03",
+      "supplier_name": "Office Supplies Supercenter",
+      "total_amount": 480.0,
+      "line_items_count": 2
+    }
+  },
+  "img_04_fuel.png": {
+    "category": "image",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "RCP-5504",
+      "invoice_date": "2026-03-04",
+      "supplier_name": "National Fleet Fueling",
+      "total_amount": 180.0,
+      "line_items_count": 1
+    }
+  },
+  "img_05_courier.png": {
+    "category": "image",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "RCP-5505",
+      "invoice_date": "2026-03-05",
+      "supplier_name": "Priority Express Logistics",
+      "total_amount": 120.0,
+      "line_items_count": 1
+    }
+  },
+  "sheet_01_matching_register.xlsx": {
+    "category": "spreadsheet",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "INV-2026-001",
+      "supplier_name": "Nexus Cloud Technologies",
+      "invoice_date": "2026-01-15",
+      "total_amount": 1540.0,
+      "line_items_count": 2
+    }
+  },
+  "sheet_02_discrepant_register.xlsx": {
+    "category": "spreadsheet",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "INV-2026-002",
+      "supplier_name": "Apex Analytics Consulting",
+      "invoice_date": "2026-02-01",
+      "total_amount": 4000.0,
+      "line_items_count": 0
+    }
+  },
+  "sheet_03_monthly_statement.csv": {
+    "category": "spreadsheet",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "CSV-8801",
+      "invoice_date": "2026-02-15",
+      "supplier_name": "Acme Telco",
+      "total_amount": 880.0,
+      "line_items_count": 0
+    }
+  },
+  "sheet_04_euro_statement.csv": {
+    "category": "spreadsheet",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "EUR-9901",
+      "invoice_date": "2026-02-20",
+      "supplier_name": "EuroTech Berlin GmbH",
+      "total_amount": 1950.0,
+      "line_items_count": 0
+    }
+  },
+  "sheet_05_quarterly_audit.xlsx": {
+    "category": "spreadsheet",
+    "expected_status": "success",
+    "is_valid": true,
+    "expected_errors": [],
+    "fields": {
+      "invoice_number": "AUD-01",
+      "total_amount": 500.0,
+      "line_items_count": 0
+    }
+  },
+  "edge_01_empty.pdf": {
+    "category": "corrupted",
+    "expected_status": "error",
+    "is_valid": false,
+    "expected_errors": [
+      "EMPTY_FILE",
+      "INVALID_MAGIC_BYTES"
+    ]
+  },
+  "edge_02_fake_header.pdf": {
+    "category": "corrupted",
+    "expected_status": "error",
+    "is_valid": false,
+    "expected_errors": [
+      "INVALID_MAGIC_BYTES"
+    ]
+  },
+  "edge_03_truncated.pdf": {
+    "category": "corrupted",
+    "expected_status": "error",
+    "is_valid": false,
+    "expected_errors": [
+      "CORRUPTED_PDF"
+    ]
+  },
+  "edge_04_corrupted.xlsx": {
+    "category": "corrupted",
+    "expected_status": "error",
+    "is_valid": false,
+    "expected_errors": [
+      "CORRUPTED_SPREADSHEET"
+    ]
+  },
+  "edge_05_unsupported.exe": {
+    "category": "corrupted",
+    "expected_status": "error",
+    "is_valid": false,
+    "expected_errors": [
+      "UNSUPPORTED_EXTENSION"
+    ]
+  }
+}

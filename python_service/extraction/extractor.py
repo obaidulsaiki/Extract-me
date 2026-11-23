@@ -31,13 +31,31 @@ def fallback_rule_extractor(text: str) -> ExtractedInvoice:
     High-precision deterministic rule-based extractor used as fallback or baseline.
     Extracts patterns without hallucination.
     """
-    # 1. Invoice Number (require number/no/# or explicit colon/hash delimiter)
-    inv_match = re.search(r"(?:invoice\s*(?:number|no\.?|#)\s*[:#.]?\s*|invoice\s*[:#]\s*)([A-Za-z0-9-_/]+)", text, re.IGNORECASE)
-    invoice_number = inv_match.group(1).strip() if inv_match else None
+    # 1. Invoice Number
+    invoice_number = None
+    inv_col_match = re.search(r"(?:^|\n)(?:invoice_number|inv_num)[,\t; ]+([A-Za-z0-9-_/]+)", text, re.IGNORECASE)
+    if inv_col_match:
+        invoice_number = inv_col_match.group(1).strip()
+    else:
+        inv_match = re.search(
+            r"(?:invoice\s*(?:number|no\.?|#)\s*[:#.]?\s*|invoice\s*[:#]\s*|receipt\s*(?:/ invoice)?\s*(?:number|no\.?|#)\s*[:#.]?\s*|receipt\s*[:#]\s*)([A-Za-z0-9-_/]+)",
+            text,
+            re.IGNORECASE
+        )
+        if inv_match:
+            candidate = inv_match.group(1).strip()
+            if candidate.lower() not in ["date", "due", "to", "number", "no"]:
+                invoice_number = candidate
 
     # 2. Date
-    date_match = re.search(r"(?:date|dated)\s*[:#.]?\s*(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})", text, re.IGNORECASE)
-    invoice_date = date_match.group(1).strip() if date_match else None
+    invoice_date = None
+    date_col_match = re.search(r"(?:^|\n)(?:invoice_date|date)[,\t; ]+(\d{4}[-/.]\d{1,2}[-/.]\d{1,2})", text, re.IGNORECASE)
+    if date_col_match:
+        invoice_date = date_col_match.group(1).strip()
+    else:
+        date_match = re.search(r"(?:date|dated)\s*[:#.]?\s*(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})", text, re.IGNORECASE)
+        if date_match:
+            invoice_date = date_match.group(1).strip()
 
     # 3. Currency
     currency = "USD"
@@ -51,31 +69,106 @@ def fallback_rule_extractor(text: str) -> ExtractedInvoice:
 
     # 4. Amounts
     subtotal = None
-    sub_match = re.search(r"\b(?:subtotal|sub-total|net amount)\b\s*[:#.]?\s*[$€£]?\s*([\d,]+\.?\d*)", text, re.IGNORECASE)
-    if sub_match:
-        subtotal = clean_amount(sub_match.group(1))
+    sub_col_match = re.search(r"(?:^|\n)subtotal[,\t; ]+[$€£]?\s*([\d,]+\.?\d*)", text, re.IGNORECASE)
+    if sub_col_match:
+        subtotal = clean_amount(sub_col_match.group(1))
+    else:
+        sub_match = re.search(r"\b(?:subtotal|sub-total|net amount)\b\s*[:#.]?\s*[$€£]?\s*([\d,]+\.?\d*)", text, re.IGNORECASE)
+        if sub_match:
+            subtotal = clean_amount(sub_match.group(1))
 
     tax_amount = None
-    tax_match = re.search(r"\b(?:tax|vat|gst)\b\s*(?:\([^)]*\))?\s*[:#.]?\s*[$€£]?\s*([\d,]+\.?\d*)", text, re.IGNORECASE)
-    if tax_match:
-        tax_amount = clean_amount(tax_match.group(1))
+    tax_col_match = re.search(r"(?:^|\n)(?:tax|tax_amount)[,\t; ]+[$€£]?\s*([\d,]+\.?\d*)", text, re.IGNORECASE)
+    if tax_col_match:
+        tax_amount = clean_amount(tax_col_match.group(1))
+    else:
+        tax_match = re.search(r"\b(?:tax|vat|gst)\b\s*(?:\([^)]*\))?\s*[:#.]?\s*[$€£]?\s*([\d,]+\.?\d*)", text, re.IGNORECASE)
+        if tax_match:
+            tax_amount = clean_amount(tax_match.group(1))
 
     total_amount = None
-    # Use negative lookbehind or strict word boundaries to never match 'subtotal' as 'total'
-    total_match = re.search(r"(?<!sub)\b(?:grand total|total payable|amount due|total due|total amount|total)\b\s*[:#.]?\s*[$€£]?\s*([\d,]+\.?\d*)", text, re.IGNORECASE)
-    if total_match:
-        total_amount = clean_amount(total_match.group(1))
+    total_col_match = re.search(r"(?:^|\n)(?:total|total_amount)[,\t; ]+[$€£]?\s*([\d,]+\.?\d*)", text, re.IGNORECASE)
+    if total_col_match:
+        total_amount = clean_amount(total_col_match.group(1))
+    else:
+        # Negative lookbehind to never match 'subtotal'
+        total_match = re.search(r"(?<!sub)\b(?:grand total|total payable|total due|amount due|total amount|total)\b\s*[:#.]?\s*[$€£]?\s*([\d,]+\.?\d*)", text, re.IGNORECASE)
+        if total_match:
+            total_amount = clean_amount(total_match.group(1))
 
     # 5. Supplier / Customer
     supplier = None
-    supp_match = re.search(r"(?:supplier|vendor|from)\s*[:#.]?\s*([A-Za-z0-9 &.,'-]+)", text, re.IGNORECASE)
-    if supp_match:
-        supplier = supp_match.group(1).strip()[:60]
+    supp_col_match = re.search(r"(?:^|\n)(?:supplier_name|vendor)[,\t; ]+([^\r\n,\t;]+)", text, re.IGNORECASE)
+    if supp_col_match:
+        supplier = supp_col_match.group(1).strip()[:60]
+    else:
+        receipt_header = re.search(r"^===\s*([A-Za-z0-9 &.,'-]+?)\s*===", text, re.MULTILINE)
+        if receipt_header:
+            supplier = receipt_header.group(1).strip()[:60]
+        else:
+            supp_match = re.search(r"(?:supplier|vendor|from)\s*[:#.]?\s*([A-Za-z0-9 &.,'-]+)", text, re.IGNORECASE)
+            if supp_match:
+                supplier = supp_match.group(1).strip()[:60]
 
     customer = None
     cust_match = re.search(r"(?:bill to|customer|client|to)\s*[:#.]?\s*([A-Za-z0-9 &.,'-]+)", text, re.IGNORECASE)
     if cust_match:
         customer = cust_match.group(1).strip()[:60]
+
+    # 6. Line item table parsing
+    line_items: List[LineItem] = []
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    in_table = False
+    table_lines: List[str] = []
+
+    for idx, l in enumerate(lines):
+        if re.search(r"\b(description|item)\b", l, re.IGNORECASE) and not in_table:
+            in_table = True
+            continue
+        if in_table:
+            if re.search(r"^(subtotal|tax|grand total|total payable|total:)", l, re.IGNORECASE):
+                break
+            table_lines.append(l)
+
+    # Filter out header words if captured
+    filtered_table_lines = [
+        tl for tl in table_lines
+        if tl.lower() not in ["description", "qty", "quantity", "unit price", "amount", "total", "price"]
+    ]
+
+    # Pattern A: 4 sequential lines (PyMuPDF format: [Description, Qty, UnitPrice, Amount])
+    i = 0
+    while i < len(filtered_table_lines):
+        if (i + 3 < len(filtered_table_lines) and
+            re.match(r"^\d+$", filtered_table_lines[i+1]) and
+            re.match(r"^[$€£]?[\d,]+\.?\d*$", filtered_table_lines[i+2]) and
+            re.match(r"^[$€£]?[\d,]+\.?\d*$", filtered_table_lines[i+3])):
+            desc = filtered_table_lines[i]
+            qty = float(filtered_table_lines[i+1])
+            unit_p = clean_amount(filtered_table_lines[i+2]) or 0.0
+            tot_p = clean_amount(filtered_table_lines[i+3]) or 0.0
+            line_items.append(LineItem(description=desc, quantity=qty, unit_price=unit_p, total_price=tot_p))
+            i += 4
+        else:
+            # Pattern B: Single line row: "Description  Qty  UnitPrice  TotalPrice"
+            stripped = filtered_table_lines[i]
+            row_match = re.search(r"^([A-Za-z0-9\s/._-]+?)\s+(\d+)\s+[$€£]?([\d,]+\.?\d*)\s+[$€£]?([\d,]+\.?\d*)$", stripped)
+            if row_match:
+                desc = row_match.group(1).strip()
+                qty = float(row_match.group(2))
+                unit_p = clean_amount(row_match.group(3)) or 0.0
+                tot_p = clean_amount(row_match.group(4)) or 0.0
+                line_items.append(LineItem(description=desc, quantity=qty, unit_price=unit_p, total_price=tot_p))
+            else:
+                # Receipt style: "Description (x2) $100.00"
+                rcp_match = re.search(r"^([A-Za-z0-9\s/._-]+?)\s+\(x(\d+)\)\s+[$€£]?([\d,]+\.?\d*)", stripped)
+                if rcp_match:
+                    desc = rcp_match.group(1).strip()
+                    qty = float(rcp_match.group(2))
+                    tot_p = clean_amount(rcp_match.group(3)) or 0.0
+                    unit_p = round(tot_p / qty, 4) if qty > 0 else tot_p
+                    line_items.append(LineItem(description=desc, quantity=qty, unit_price=unit_p, total_price=tot_p))
+            i += 1
 
     # Calculate confidence scores
     conf: Dict[str, float] = {}
@@ -102,7 +195,7 @@ def fallback_rule_extractor(text: str) -> ExtractedInvoice:
         subtotal=subtotal,
         tax_amount=tax_amount,
         total_amount=total_amount,
-        line_items=[],
+        line_items=line_items,
         confidence_scores=conf,
         missing_fields=missing,
         extraction_method="deterministic_regex_fallback"
@@ -116,10 +209,17 @@ def extract_invoice_data(text: str, model: str = "qwen2.5:3b") -> ExtractedInvoi
     ollama_res = extract_with_ollama(text, model=model)
 
     if ollama_res and isinstance(ollama_res, dict):
-        # Convert line items
-        raw_items = ollama_res.get("line_items", [])
+        # Convert line items safely
+        raw_items = ollama_res.get("line_items") or []
         line_items: List[LineItem] = []
         for item in raw_items:
+            if isinstance(item, dict) and item.get("description"):
+                line_items.append(LineItem(
+                    description=str(item.get("description", "")).strip(),
+                    quantity=float(item.get("quantity", 1.0) or 1.0),
+                    unit_price=float(item.get("unit_price", 0.0) or 0.0),
+                    total_price=float(item.get("total_price", 0.0) or 0.0)
+                ))
             if isinstance(item, dict) and item.get("description"):
                 line_items.append(LineItem(
                     description=str(item.get("description", "")).strip(),
