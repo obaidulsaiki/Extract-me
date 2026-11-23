@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "DocIntelligence — Enterprise Financial Document Processing",
+  title: "Extract me — Enterprise Financial Document Processing",
   description: "AI-Powered document intake, optical parsing, structured entity extraction, and automated cross-verification.",
 };
 
@@ -45,11 +45,11 @@ export default function RootLayout({
             {/* Logo & Brand */}
             <div suppressHydrationWarning className="flex items-center space-x-3.5">
               <span className="h-10 w-10 rounded-xl bg-palette-teal flex items-center justify-center font-bold text-white shadow-sm">
-                <span className="text-base font-black tracking-tight">DI</span>
+                <span className="text-base font-black tracking-tight">EM</span>
               </span>
               <div>
                 <div className="flex items-center space-x-2">
-                  <span className="text-lg font-bold tracking-tight text-white">DocIntelligence</span>
+                  <span className="text-lg font-bold tracking-tight text-white">Extract me</span>
                   <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-palette-teal/20 text-palette-aqua border border-palette-teal/40">
                     Enterprise
                   </span>

@@ -22,7 +22,7 @@ export async function GET() {
   return NextResponse.json(
     {
       status: backendOnline ? "ok" : "degraded",
-      service: "document-intelligence-web",
+      service: "extract-me-web",
       backend: {
         online: backendOnline,
         url: PYTHON_SERVICE_URL,

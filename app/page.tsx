@@ -105,7 +105,7 @@ interface SampleItem {
   desc: string;
 }
 
-export default function DocIntelligenceEnterprise() {
+export default function ExtractMeEnterprise() {
   const [isMounted, setIsMounted] = useState(false);
   const [currentView, setCurrentView] = useState<"upload" | "documents" | "inspector" | "reconcile" | "search">("upload");
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
@@ -528,7 +528,7 @@ export default function DocIntelligenceEnterprise() {
       <div suppressHydrationWarning className="flex items-center justify-center min-h-[50vh]">
         <div className="flex items-center space-x-3 text-palette-navy/70 font-semibold text-sm">
           <RefreshCw className="w-5 h-5 animate-spin text-palette-teal" />
-          <span>Initializing Enterprise DocIntelligence Workspace...</span>
+          <span>Initializing Extract me Workspace...</span>
         </div>
       </div>
     );
