@@ -288,3 +288,5 @@ python scripts/evaluate_system.py
 | **Task 5: REST API & Job Queue** | FastAPI asynchronous worker queue, Next.js route handlers, 7 REST endpoints | **Passed (1/1 test)** |
 | **Task 6: Interactive Dashboard** | Next.js 15 App Router: upload, review & edit, audit log viewer, semantic search | **Passed (Build 0 errs)** |
 | **Task 7: Benchmark Suite & Packaging** | 25 benchmark docs, evaluation harness, Dockerfile.frontend, Dockerfile.backend, compose | **Passed (100% metrics)** |
+#   E x t r a c t - m e  
+ 
