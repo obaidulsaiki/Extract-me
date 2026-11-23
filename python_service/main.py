@@ -9,6 +9,8 @@ from python_service.parsers.corrupted_handler import validate_file_integrity
 from python_service.parsers.pdf_parser import extract_pdf
 from python_service.parsers.ocr_engine import extract_image_text
 from python_service.parsers.spreadsheet_parser import extract_spreadsheet
+from python_service.extraction.extractor import extract_invoice_data
+from python_service.extraction.schemas import ExtractedInvoice
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("document-processor")
@@ -35,8 +37,19 @@ def health_check():
         "version": "1.0.0"
     }
 
+from pydantic import BaseModel
+
+class ExtractTextRequest(BaseModel):
+    text: str
+    model: Optional[str] = "qwen2.5:3b"
+
+@app.post("/api/v1/extract", response_model=ExtractedInvoice)
+async def extract_from_text(req: ExtractTextRequest):
+    logger.info(f"Extracting structured invoice data using model: {req.model}")
+    return extract_invoice_data(req.text, model=req.model or "qwen2.5:3b")
+
 @app.post("/api/v1/parse", response_model=DocumentParseResult)
-async def parse_document(file: UploadFile = File(...)):
+async def parse_document(file: UploadFile = File(...), extract: bool = False):
     filename = file.filename or "unknown"
     ext = os.path.splitext(filename)[1].lower()
     content_bytes = await file.read()
@@ -58,12 +71,12 @@ async def parse_document(file: UploadFile = File(...)):
 
     # 2. Dispatch to format-specific parser
     try:
+        parse_res = None
         if ext == ".pdf":
-            return extract_pdf(content_bytes, filename)
-
+            parse_res = extract_pdf(content_bytes, filename)
         elif ext in [".jpg", ".jpeg", ".png", ".tif", ".tiff"]:
             page = extract_image_text(content_bytes, filename)
-            return DocumentParseResult(
+            parse_res = DocumentParseResult(
                 filename=filename,
                 file_type=ext,
                 total_pages=1,
@@ -72,10 +85,8 @@ async def parse_document(file: UploadFile = File(...)):
                 pages=[page],
                 raw_metadata={"image_format": ext}
             )
-
         elif ext in [".xlsx", ".xls", ".csv"]:
-            return extract_spreadsheet(content_bytes, filename)
-
+            parse_res = extract_spreadsheet(content_bytes, filename)
         else:
             return DocumentParseResult(
                 filename=filename,
@@ -83,6 +94,15 @@ async def parse_document(file: UploadFile = File(...)):
                 status="error",
                 error=f"Unsupported file extension: {ext}"
             )
+
+        # 3. Optional structured AI extraction
+        if extract and parse_res and parse_res.status == "success":
+            combined_text = "\n\n".join([p.text for p in parse_res.pages if p.text])
+            if combined_text:
+                extracted_obj = extract_invoice_data(combined_text)
+                parse_res.extracted_data = extracted_obj.model_dump()
+
+        return parse_res
 
     except Exception as e:
         logger.error(f"Unexpected parsing exception for {filename}: {str(e)}", exc_info=True)
