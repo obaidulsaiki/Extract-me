@@ -3,13 +3,14 @@ node_modules/
 .pnp
 .pnp.js
 
-# Next.js
+# Next.js Build Outputs & Cache
 .next/
 out/
 build/
 dist/
+tsconfig.tsbuildinfo
 
-# Python
+# Python Virtual Environments & Bytecode
 __pycache__/
 *.py[cod]
 *$py.class
@@ -19,21 +20,59 @@ env/
 venv/
 ENV/
 .venv/
+*.egg-info/
+.installed.cfg
+*.egg
 
-# Environment files
+# Testing & Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Local SQLite Databases & WAL/SHM Journals
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/*.db
+data/*.db-wal
+data/*.db-shm
+
+# Vector Database (ChromaDB)
+data/chroma/
+.chroma/
+chroma_db/
+
+# Temporary Uploads & Logs
+uploads/
+tmp/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment Configurations & Secrets
 .env
-.env*.local
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.pem
+*.key
 
-# IDE
+# IDE & Editor Settings
 .vscode/
 .idea/
 *.swp
 *.swo
+*.sublime-project
+*.sublime-workspace
 
-# OS
+# Operating System Files
 Thumbs.db
 ehthumbs.db
 [Dd]esktop.ini
 $RECYCLE.BIN/
 .DS_Store
-tsconfig.tsbuildinfo
