@@ -25,8 +25,8 @@ if (-not $NodeExe) {
 Write-Host "[✓] Node.js detected: $NodeExe" -ForegroundColor Green
 
 # 3. Launch Python FastAPI backend in background job
-Write-Host "[*] Starting Python FastAPI backend on http://localhost:8000..." -ForegroundColor Yellow
-$BackendProcess = Start-Process -FilePath "python" -ArgumentList "-m", "uvicorn", "python_service.main:app", "--host", "127.0.0.1", "--port", "8000" -PassThru
+Write-Host "[*] Starting Python FastAPI backend on http://0.0.0.0:8000..." -ForegroundColor Yellow
+$BackendProcess = Start-Process -FilePath "python" -ArgumentList "-m", "uvicorn", "python_service.main:app", "--host", "0.0.0.0", "--port", "8000" -PassThru
 
 # 4. Wait for backend healthcheck
 $MaxWait = 15
@@ -36,7 +36,7 @@ while ($Elapsed -lt $MaxWait) {
     Start-Sleep -Seconds 1
     $Elapsed++
     try {
-        $Response = Invoke-WebRequest -Uri "http://localhost:8000/api/v1/health" -UseBasicParsing -TimeoutSec 2
+        $Response = Invoke-WebRequest -Uri "http://127.0.0.1:8000/api/v1/health" -UseBasicParsing -TimeoutSec 2
         if ($Response.StatusCode -eq 200) {
             $BackendReady = $true
             break
@@ -47,22 +47,22 @@ while ($Elapsed -lt $MaxWait) {
 }
 
 if ($BackendReady) {
-    Write-Host "[✓] FastAPI backend is LIVE at http://localhost:8000" -ForegroundColor Green
+    Write-Host "[✓] FastAPI backend is LIVE at http://0.0.0.0:8000" -ForegroundColor Green
 } else {
     Write-Warning "[!] FastAPI backend taking longer to start or logged an error. Proceeding with frontend..."
 }
 
 # 5. Start Next.js development server
-Write-Host "[*] Starting Next.js Web Application on http://localhost:3000..." -ForegroundColor Yellow
+Write-Host "[*] Starting Next.js Web Application on http://0.0.0.0:3000..." -ForegroundColor Yellow
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "  Interactive UI:  http://localhost:3000" -ForegroundColor Green
+Write-Host "  Interactive UI:  http://localhost:3000 (and LAN: http://0.0.0.0:3000)" -ForegroundColor Green
 Write-Host "  API Backend:     http://localhost:8000" -ForegroundColor Green
 Write-Host "  API Docs:        http://localhost:8000/docs" -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "Press Ctrl+C to terminate both servers." -ForegroundColor Gray
 
 try {
-    npm run dev
+    npm run dev -- -H 0.0.0.0
 } finally {
     Write-Host "`nStopping FastAPI background process..." -ForegroundColor Yellow
     if ($BackendProcess -and -not $BackendProcess.HasExited) {

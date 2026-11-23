@@ -103,6 +103,7 @@ interface ToastMessage {
 }
 
 export default function VacaskyDocumentIntelligence() {
+  const [isMounted, setIsMounted] = useState(false);
   const [currentView, setCurrentView] = useState<"upload" | "documents" | "inspector" | "search">("upload");
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
@@ -154,6 +155,7 @@ export default function VacaskyDocumentIntelligence() {
   };
 
   useEffect(() => {
+    setIsMounted(true);
     checkBackendHealth();
     fetchDocuments();
     const interval = setInterval(checkBackendHealth, 15000);
@@ -326,10 +328,21 @@ export default function VacaskyDocumentIntelligence() {
   const completedCount = documents.filter((d) => d.status === "COMPLETED").length;
   const reviewRequiredCount = documents.filter((d) => d.status === "REVIEW_REQUIRED").length;
 
+  if (!isMounted) {
+    return (
+      <div suppressHydrationWarning className="flex items-center justify-center min-h-[50vh]">
+        <div className="flex items-center space-x-3 text-slate-500 font-medium">
+          <RefreshCw className="w-5 h-5 animate-spin text-blue-600" />
+          <span>Loading DocIntelligence Workspace...</span>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-8 max-w-7xl mx-auto">
+    <div suppressHydrationWarning className="space-y-8 max-w-7xl mx-auto">
       {/* Toast Notification Container */}
-      <div className="fixed top-24 right-6 z-50 flex flex-col space-y-3 max-w-sm w-full pointer-events-none">
+      <div suppressHydrationWarning className="fixed top-24 right-6 z-50 flex flex-col space-y-3 max-w-sm w-full pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}
