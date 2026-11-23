@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "DocIntelligence — Modern Financial Document Processing",
+  title: "DocIntelligence — Enterprise Financial Document Processing",
   description: "AI-Powered document intake, optical parsing, structured entity extraction, and automated cross-verification.",
 };
 
@@ -38,41 +38,41 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body suppressHydrationWarning className="min-h-screen bg-slate-50/70 text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900">
-        {/* Top Navbar in Vacasky Clean Modern Style */}
-        <header suppressHydrationWarning className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
-          <nav suppressHydrationWarning className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
+      <body suppressHydrationWarning className="min-h-screen bg-palette-platinum text-palette-navy antialiased selection:bg-palette-teal-light selection:text-palette-teal">
+        {/* Top Navbar with Oceanic Navy Header */}
+        <header suppressHydrationWarning className="sticky top-0 z-40 bg-palette-navy border-b border-palette-teal/30 shadow-md">
+          <nav suppressHydrationWarning className="max-w-7xl mx-auto px-6 h-18 flex items-center justify-between">
             {/* Logo & Brand */}
-            <section suppressHydrationWarning className="flex items-center space-x-3.5">
-              <span className="h-10 w-10 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center font-bold text-white shadow-md shadow-blue-500/25">
+            <div suppressHydrationWarning className="flex items-center space-x-3.5">
+              <span className="h-10 w-10 rounded-xl bg-palette-teal flex items-center justify-center font-bold text-white shadow-sm">
                 <span className="text-base font-black tracking-tight">DI</span>
               </span>
-              <section>
-                <section className="flex items-center space-x-2">
-                  <span className="text-lg font-bold tracking-tight text-slate-900">DocIntelligence</span>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-600 border border-blue-200/60">
+              <div>
+                <div className="flex items-center space-x-2">
+                  <span className="text-lg font-bold tracking-tight text-white">DocIntelligence</span>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-palette-teal/20 text-palette-aqua border border-palette-teal/40">
                     Enterprise
                   </span>
-                </section>
-                <p className="text-xs text-slate-500 font-normal">Next-Gen Document AI & Financial Extraction</p>
-              </section>
-            </section>
+                </div>
+                <p className="text-xs text-palette-aqua/70 font-normal">Deterministic Document Intelligence & Cross-Verification</p>
+              </div>
+            </div>
 
             {/* Quick Actions & Status Badge */}
-            <section suppressHydrationWarning className="flex items-center space-x-4">
-              <section className="hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-full bg-slate-100/80 border border-slate-200/80 text-xs font-medium text-slate-600">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>FastAPI Microservice (Port 8000)</span>
-              </section>
-              <section className="hidden md:flex items-center space-x-2 px-3 py-1.5 rounded-full bg-blue-50/80 border border-blue-200/60 text-xs font-semibold text-blue-700">
-                <span>Model: Qwen 2.5 3B (Tuned)</span>
-              </section>
-            </section>
+            <div suppressHydrationWarning className="flex items-center space-x-3">
+              <div className="hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-palette-navy-light border border-palette-teal/30 text-xs font-medium text-palette-aqua">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span>FastAPI Service (Port 8000)</span>
+              </div>
+              <div className="hidden md:flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-palette-navy-light border border-palette-teal/30 text-xs font-medium text-palette-aqua">
+                <span>Model: Qwen 2.5 3B (Greedy 0.0000)</span>
+              </div>
+            </div>
           </nav>
         </header>
 
         {/* Main Content Area */}
-        <main suppressHydrationWarning className="max-w-7xl mx-auto px-6 py-8 md:py-10">
+        <main suppressHydrationWarning className="max-w-7xl mx-auto px-6 py-6 md:py-8">
           {children}
         </main>
       </body>

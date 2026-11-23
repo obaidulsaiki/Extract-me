@@ -3,52 +3,96 @@
 @tailwind utilities;
 
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --background: #eeeeee; /* rgb(238, 238, 238) */
+  --foreground: #071b2b; /* rgb(7, 27, 43) */
+  --color-navy: #071b2b;
+  --color-teal: #167d8d;
+  --color-aqua: #b9e4e8;
+  --color-platinum: #eeeeee;
 }
 
 body {
   color: var(--foreground);
   background: var(--background);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", "Helvetica Neue", Arial, sans-serif;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.012em;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Vacasky Clean Modern Card Styles */
-.vacasky-surface {
+/* High-density Enterprise Surface Cards */
+.enterprise-card {
   background: #ffffff;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 10px 30px -5px rgba(15, 23, 42, 0.04), 0 4px 10px -2px rgba(15, 23, 42, 0.02);
-  border-radius: 1.5rem;
+  border: 1px solid #d4dfe2;
+  box-shadow: 0 1px 3px 0 rgba(7, 27, 43, 0.05), 0 1px 2px -1px rgba(7, 27, 43, 0.05);
+  border-radius: 1rem;
 }
 
-.vacasky-card {
+.enterprise-card-interactive {
   background: #ffffff;
-  border: 1px solid #f1f5f9;
-  box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.03), 0 2px 6px -1px rgba(15, 23, 42, 0.02);
-  border-radius: 1.25rem;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  border: 1px solid #d4dfe2;
+  box-shadow: 0 1px 3px 0 rgba(7, 27, 43, 0.05);
+  border-radius: 1rem;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.vacasky-card:hover {
-  transform: translateY(-2px);
-  border-color: #cbd5e1;
-  box-shadow: 0 20px 35px -10px rgba(15, 23, 42, 0.08), 0 6px 12px -3px rgba(15, 23, 42, 0.03);
+.enterprise-card-interactive:hover {
+  border-color: #167d8d;
+  box-shadow: 0 4px 12px -2px rgba(22, 125, 141, 0.12), 0 2px 4px -2px rgba(7, 27, 43, 0.04);
 }
 
-/* Custom modern scrollbar */
+/* Primary Action Buttons */
+.btn-teal {
+  background-color: #167d8d;
+  color: #ffffff;
+  font-weight: 600;
+  border-radius: 0.625rem;
+  transition: background-color 0.15s ease-in-out;
+}
+.btn-teal:hover {
+  background-color: #126471;
+}
+
+.btn-navy {
+  background-color: #071b2b;
+  color: #ffffff;
+  font-weight: 600;
+  border-radius: 0.625rem;
+  transition: background-color 0.15s ease-in-out;
+}
+.btn-navy:hover {
+  background-color: #0d2d47;
+}
+
+/* Status Badges */
+.badge-teal {
+  background-color: #e3f4f6;
+  color: #167d8d;
+  border: 1px solid #b9e4e8;
+}
+
+.badge-navy {
+  background-color: #071b2b;
+  color: #ffffff;
+}
+
+.badge-aqua {
+  background-color: #b9e4e8;
+  color: #071b2b;
+  font-weight: 600;
+}
+
+/* Custom crisp enterprise scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: #eeeeee;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #b9e4e8;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #167d8d;
 }
