@@ -189,7 +189,7 @@ CRITICAL RULES:
 
 The model is the standard `qwen2.5:3b`; it has not been fine-tuned. `scripts/tune_qwen3b_lora.py` is an untested starting point, and its dataset is built from the benchmark files, so a model trained on it must be evaluated on different documents.
 
-AI tools used in development: Ollama Qwen 2.5 3B (extraction at runtime), Antigravity (first version), CodeRabbit (review), and Claude Code (audit, fixes and version 2).
+This project was designed and directed by me. AI tools I used: Ollama Qwen 2.5 3B (extraction at runtime), Antigravity (first version), CodeRabbit (review) and Claude Code (audit, fixes and version 2).
 
 ## Walkthrough outline
 
