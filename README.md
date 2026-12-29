@@ -9,6 +9,10 @@
   Runs entirely on your own hardware with a local AI model.
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/review.png" width="900" alt="Review screen: the original invoice on the left, the extracted fields on the right, and a warning that subtotal plus tax does not equal the total" />
+</p>
+
 ## What it does
 
 - **Reads** PDF (digital and scanned), JPG, PNG, TIFF, XLSX, XLS and CSV, many files at a time.
@@ -18,6 +22,22 @@
 - **Reconciles** an invoice, or a whole batch, against a ledger or statement.
 - **Finds** documents by supplier, number or plain words, and exports everything to CSV.
 - **Records** every correction and approval with the name of the person who made it.
+
+## Screenshots
+
+These show the running app with the made-up sample documents from `benchmark_data`. The picture at the top is the review screen, where a wrong total was caught.
+
+**Documents:** every file with its supplier, total and status, and the reason when it needs a person.
+
+<img src="docs/screenshots/documents.png" width="900" alt="Documents screen: a list of processed invoices with totals, where some are marked Needs review for a wrong total, a duplicate or a missing supplier" />
+
+**Reconcile:** an invoice compared with a ledger that has a different total.
+
+<img src="docs/screenshots/reconcile.png" width="900" alt="Reconcile screen: invoice INV-2026-002 is 3,630.00 in the PDF but 4,000.00 in the ledger" />
+
+**On a phone**
+
+<img src="docs/screenshots/mobile.png" width="280" alt="Documents screen on a phone" />
 
 ## Run it on your computer
 
