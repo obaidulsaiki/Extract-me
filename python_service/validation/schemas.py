@@ -26,6 +26,16 @@ class DocumentValidationReport(BaseModel):
     error_tags: List[str] = Field(default_factory=list)
     rules: List[ValidationRuleResult] = Field(default_factory=list)
 
+class RecordMatch(BaseModel):
+    invoice_number: Optional[str] = None
+    supplier_name: Optional[str] = None
+    source_total: Optional[float] = None
+    target_total: Optional[float] = None
+    status: str = Field(..., description="matched, mismatch, missing_in_target or missing_in_source")
+    score: float = 0.0
+    discrepancies: List[str] = Field(default_factory=list)
+    matched_fields: Dict[str, Any] = Field(default_factory=dict)
+
 class CrossDocumentReconciliation(BaseModel):
     source_doc: str
     target_doc: str
@@ -33,3 +43,4 @@ class CrossDocumentReconciliation(BaseModel):
     match_score: float = Field(..., description="Reconciliation similarity 0.0 to 1.0")
     discrepancies: List[str] = Field(default_factory=list)
     reconciled_fields: Dict[str, Any] = Field(default_factory=dict)
+    records: List[RecordMatch] = Field(default_factory=list)

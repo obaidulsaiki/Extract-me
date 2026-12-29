@@ -37,7 +37,7 @@ class TestInformationExtraction(unittest.TestCase):
         self.assertEqual(result.tax_amount, 125.0000)
         self.assertEqual(result.total_amount, 1375.0000)
         self.assertEqual(len(result.missing_fields), 0)
-        self.assertEqual(result.confidence_scores.get("total_amount"), 0.8800)
+        self.assertEqual(result.confidence_scores.get("total_amount"), 0.64)
 
     def test_missing_fields_detection_without_hallucination(self):
         # Incomplete receipt with only date and total

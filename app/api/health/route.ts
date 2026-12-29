@@ -1,36 +1,10 @@
 import { NextResponse } from "next/server";
+import { callBackend } from "../../lib/server/backend";
 
-const PYTHON_SERVICE_URL = process.env.PYTHON_SERVICE_URL || "http://127.0.0.1:8000";
+export const dynamic = "force-dynamic";
 
+/** For container health checks. Open to anyone, so it reveals nothing but up or down. */
 export async function GET() {
-  let backendOnline = false;
-  let backendData: any = null;
-
-  try {
-    const res = await fetch(`${PYTHON_SERVICE_URL}/api/v1/health`, {
-      cache: "no-store",
-      signal: AbortSignal.timeout(2000),
-    });
-    if (res.ok) {
-      backendOnline = true;
-      backendData = await res.json();
-    }
-  } catch {
-    backendOnline = false;
-  }
-
-  return NextResponse.json(
-    {
-      status: backendOnline ? "ok" : "degraded",
-      service: "extract-me-web",
-      backend: {
-        online: backendOnline,
-        url: PYTHON_SERVICE_URL,
-        details: backendData,
-      },
-      version: "1.0.0",
-      timestamp: new Date().toISOString(),
-    },
-    { status: backendOnline ? 200 : 503 }
-  );
+  const online = await callBackend("/api/v1/health", { signal: AbortSignal.timeout(2000) }).then((r) => r.ok, () => false);
+  return NextResponse.json({ status: online ? "ok" : "degraded" }, { status: online ? 200 : 503 });
 }

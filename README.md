@@ -1,390 +1,204 @@
 <p align="center">
-  <img src="public/logo.svg" width="84" height="84" alt="Extract me Logo" />
+  <img src="public/logo.svg" width="84" height="84" alt="Extract me logo" />
 </p>
 
 <h1 align="center">Extract me</h1>
 
 <p align="center">
-  <strong>Deterministic Financial Document Intelligence, Structured Extraction & Mathematical Cross-Verification</strong>
+  Reads invoices, receipts and ledgers, checks the numbers, and reconciles them against each other.<br />
+  Runs entirely on your own hardware with a local AI model.
 </p>
 
-<p align="center">
-  <a href="#quickstart--setup-guide"><img src="https://img.shields.io/badge/Setup-1--Click%20Ready-167d8d?style=flat-square" alt="Setup Ready" /></a>
-  <a href="#test-suite--benchmarks"><img src="https://img.shields.io/badge/Tests-19%2F19%20Passing-071b2b?style=flat-square" alt="Tests" /></a>
-  <a href="#ai-prompt-engineering--disclosure"><img src="https://img.shields.io/badge/LLM-Qwen%202.5%203B-b9e4e8?style=flat-square&logoColor=071b2b" alt="Qwen 2.5 3B" /></a>
-  <a href="#api-reference"><img src="https://img.shields.io/badge/FastAPI-Port%208000-071b2b?style=flat-square" alt="FastAPI" /></a>
-  <a href="#quickstart--setup-guide"><img src="https://img.shields.io/badge/Next.js%2015-Port%203000-167d8d?style=flat-square" alt="Next.js" /></a>
-</p>
+## What it does
 
----
+- **Reads** PDF (digital and scanned), JPG, PNG, TIFF, XLSX, XLS and CSV, many files at a time.
+- **Extracts** invoice number, date, supplier, customer, currency, subtotal, tax, total and line items. A value is only kept if it is actually printed in the document; anything else stays empty.
+- **Splits** a long PDF holding many invoices, and reads ledgers row by row.
+- **Checks** missing fields, arithmetic, line items, unclear dates and duplicates, and sends doubtful documents to a person.
+- **Reconciles** an invoice, or a whole batch, against a ledger or statement.
+- **Finds** documents by supplier, number or plain words, and exports everything to CSV.
+- **Records** every correction and approval with the name of the person who made it.
 
-## Quickstart & Setup Guide
+## Run it on your computer
 
-Get **Extract me** running locally in under 3 minutes.
+You need Python 3.10+, Node.js 22.6+ and [Ollama](https://ollama.com). For scans, also install [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html). Without it, Windows' built-in reader is used, which is much less accurate.
 
-### Prerequisites
+```bash
+git clone https://github.com/obaidulsaiki/Extract-me.git
+cd Extract-me
+pip install -r requirements.txt
+npm install
+ollama pull qwen2.5:3b
+```
 
-| Requirement | Minimum Version | Verified Environment |
-| :--- | :--- | :--- |
-| **Python** | 3.10+ (compatible with 3.14) | Windows 11 / x64 |
-| **Node.js** | 18.0.0+ | Node v22.12.0 / npm v10.9.0 |
-| **Ollama** | 0.4.0+ | Local GPU/CPU inference daemon |
-| **Git** | 2.30+ | Working tree clean |
-
----
-
-### Option A: 1-Click Automated Launch (Recommended)
-
-Run the included PowerShell bootstrapper from the project root:
+Then start both servers:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\dev.ps1
 ```
 
-The script automatically:
-1. Validates Python and Node.js executables.
-2. Starts the **FastAPI microservice** on `http://0.0.0.0:8000` in the background.
-3. Polls the backend healthcheck until ready.
-4. Starts the **Next.js frontend** on `http://0.0.0.0:3000`.
+On Linux and macOS use `bash scripts/start.sh`. Open <http://localhost:3000>. This development mode has no password and only listens on your own computer.
 
----
-
-### Option B: Manual Step-by-Step Setup
-
-#### Step 1: Clone the Repository
-```bash
-git clone https://github.com/obaidulsaiki/Extract-me.git
-cd Extract-me
-```
-
-#### Step 2: Python Microservice Setup
-Create a virtual environment and install dependencies:
-```bash
-python -m venv .venv
-# Windows PowerShell:
-.\.venv\Scripts\Activate.ps1
-# Linux / macOS:
-# source .venv/bin/activate
-
-pip install -r requirements.txt
-```
-
-Launch the FastAPI microservice:
-```bash
-python -m uvicorn python_service.main:app --host 0.0.0.0 --port 8000
-```
-*API interactive Swagger docs available at: `http://localhost:8000/docs`*
-
-#### Step 3: Pull Ollama Local Model
-Extract me utilizes zero-shot greedy decoding on `qwen2.5:3b`:
-```bash
-ollama pull qwen2.5:3b
-```
-Ensure Ollama is running (`http://localhost:11434`).
-
-#### Step 4: Next.js Frontend Setup
-In a new terminal window:
-```bash
-npm install
-npm run build
-npx next start -H 0.0.0.0 -p 3000
-```
-*Open interactive workspace at: `http://localhost:3000` (or `http://<your-lan-ip>:3000`)*
-
----
-
-### Option C: Production Docker Compose Setup
-
-Run the multi-container stack with a single command:
+## Deploy it
 
 ```bash
-docker compose up --build
+cp .env.example .env      # then set APP_PASSWORD and BACKEND_API_KEY
+docker compose up --build -d
 ```
 
-- **Backend:** `http://localhost:8000` (FastAPI with Tesseract OCR pre-installed)
-- **Frontend:** `http://localhost:3000` (Next.js 15 production container)
+This starts the website on port 3000, the processing service, and Ollama, and downloads the model on first start. Put a proxy with HTTPS (Caddy, nginx, Traefik) in front before opening it to the internet.
 
----
+| Concern | How it is handled |
+| :--- | :--- |
+| Sign-in | One team password and a signed, HTTP-only session cookie. A production server without `APP_PASSWORD` refuses to serve anything. |
+| Service access | The processing service needs an API key and is not published outside the Docker network. |
+| Uploads | File types and content signatures are checked, size is limited (`MAX_UPLOAD_MB`, default 100), and files are streamed. |
+| Restarts | Jobs that were waiting or running continue when the service comes back. |
+| Load | A fixed number of workers (`JOB_WORKERS`) processes the queue. |
+| Health | `/api/health` for the website, `/health` for the service, `/api/v1/ready` for database, AI model, OCR and disk. |
+| Logs | One JSON object per line with a request ID (`LOG_FORMAT=json`). |
+| Data | The database and original files live in the `backend_data` volume. Back that volume up. |
 
-### Verified Service Health & Latencies
+All settings are listed in [.env.example](.env.example). Known limits: everyone shares one password, there are no roles, and the service runs as a single process because the job queue lives inside it.
 
-Measured directly on the running system:
+## Architecture
 
-| Service / Endpoint | URL | HTTP Status | Measured Latency | Operational Status |
-| :--- | :--- | :--- | :--- | :--- |
-| **FastAPI Microservice (Local)** | `http://127.0.0.1:8000/api/v1/health` | 200 OK | 0.0377s | Active |
-| **Next.js Health API (Local)** | `http://127.0.0.1:3000/api/health` | 200 OK | 0.0742s | Active |
-| **Next.js Documents API** | `http://127.0.0.1:3000/api/documents` | 200 OK | 0.0284s | Active |
-| **Next.js Web UI Root** | `http://127.0.0.1:3000/` | 200 OK | 0.0206s | Active |
-| **Next.js LAN Network Access** | `http://192.168.0.102:3000/` | 200 OK | 0.0212s | Active |
-
----
-
-## Architecture & Visual Pipeline
-
-Extract me eliminates hallucination by decoupling unstructured optical ingestion from deterministic business math verification.
-
-```
-                    ┌────────────────────────────────────────────────────────┐
-                    │               DOCUMENT INTAKE LAYER                    │
-                    │   PDF (Digital & Scanned), XLSX, XLS, CSV, PNG, TIFF   │
-                    └───────────────────────────┬────────────────────────────┘
-                                                │
-                                                ▼
-                    ┌────────────────────────────────────────────────────────┐
-                    │             INTEGRITY & PARSING ENGINE                 │
-                    │   • Magic-Byte File Validation & Corrupted Quarantine  │
-                    │   • PyMuPDF (Direct Vector Text & Table Grids)         │
-                    │   • pdfplumber (Fallback Precision Layout Extractor)   │
-                    │   • Tesseract Engine (Optical OCR for Scans & Images)  │
-                    │   • openpyxl / pandas (Tabular Financial Spreadsheets) │
-                    └───────────────────────────┬────────────────────────────┘
-                                                │ Raw Text & Table Blocks
-                                                ▼
-                    ┌────────────────────────────────────────────────────────┐
-                    │          ZERO-HALLUCINATION AI EXTRACTION              │
-                    │   • Ollama Qwen 2.5 3B Local Inference                 │
-                    │   • Greedy Decoding (Temperature: 0.0000)              │
-                    │   • Calibrated Schema Output (Strict Typed Pydantic)   │
-                    │   • Explicit Null Emission on Uncertain Data           │
-                    └───────────────────────────┬────────────────────────────┘
-                                                │ Structured Extracted JSON
-                                                ▼
-                    ┌────────────────────────────────────────────────────────┐
-                    │          DETERMINISTIC VERIFICATION GATE               │
-                    │   Rule 1: Subtotal + Tax == Total (0.0500 Tolerance)   │
-                    │   Rule 2: Sum(Line Item Totals) == Subtotal            │
-                    │   Rule 3: Non-negative Quantity & Unit Price Checks    │
-                    │   Rule 4: ISO-8601 Date Parsing & Format Consistency   │
-                    │   Rule 5: Cross-File Statement Matching Engine         │
-                    └───────────────┬────────────────────────┬───────────────┘
-                                    │                        │
-                     Pass (100% Math Match)       Discrepancy Detected
-                                    │                        │
-                                    ▼                        ▼
-                            ┌───────────────┐        ┌───────────────┐
-                            │   COMPLETED   │        │REVIEW_REQUIRED│
-                            └───────┬───────┘        └───────┬───────┘
-                                    │                        │
-                                    ▼                        ▼
-                    ┌────────────────────────────────────────────────────────┐
-                    │              STORAGE & HYBRID RETRIEVAL                │
-                    │   • SQLite WAL Mode (High-Concurrency Read/Write)      │
-                    │   • ChromaDB Vector Store (Semantic Similarity Search) │
-                    │   • Full Immutable Audit Trail of Auditor Corrections  │
-                    └───────────────────────────┬────────────────────────────┘
-                                                │
-                                                ▼
-                    ┌────────────────────────────────────────────────────────┐
-                    │          NEXT.JS 15 INTERACTIVE WORKSPACE              │
-                    │   Executive KPIs • Review Inspector • Cross-Reconcile  │
-                    └────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    B[Browser] --> W[Next.js website<br/>sign-in, allow-listed proxy]
+    W -->|API key| S[FastAPI service]
+    S --> Q[Job queue<br/>fixed workers, resumes after restart]
+    Q --> P{File type}
+    P -->|PDF| T[PyMuPDF text with rows kept]
+    P -->|Scan or photo| O[Tesseract or Windows OCR]
+    P -->|XLSX, XLS, CSV| C[Column headings<br/>no AI]
+    T --> X[Split into invoices and chunks]
+    O --> X
+    X --> A[Ollama Qwen 2.5 3B<br/>schema-constrained JSON]
+    A --> G[Keep only values printed in the text<br/>fill gaps with patterns]
+    G --> V[Validation]
+    C --> V
+    V --> D[(SQLite<br/>data, history, full-text index)]
 ```
 
----
+Design choices: SQLite and an in-process queue keep the system installable without other servers; the local model keeps financial documents private; arithmetic and duplicate checks are plain code, never the model.
 
-## Relational Database Schema
+### Database
 
-The database uses SQLite in Write-Ahead Logging (`WAL`) mode with relational foreign key cascades enabled (`PRAGMA foreign_keys = ON`):
-
-```
-┌──────────────────┐          1:1          ┌──────────────────────────┐
-│    documents     ├──────────────────────►│   document_extractions   │
-│ (Primary Entity) │                       │ (Structured JSON Entity) │
-└────────┬─────────┘                       └──────────────────────────┘
-         │
-         │ 1:1                             1:N
-         ├────────────────────────►┌──────────────────────────┐
-         │                         │   document_validations   │
-         │                         │ (Math Rules & Audits)    │
-         ▼ 1:N                     └──────────────────────────┘
-┌──────────────────┐
-│    audit_logs    │
-│ (User Overrides) │
-└──────────────────┘
+```mermaid
+erDiagram
+    documents ||--o| document_extractions : has
+    documents ||--o| document_validations : has
+    documents ||--o{ audit_logs : has
+    documents ||--o{ background_jobs : has
+    documents ||--o| documents_fts : "indexed in"
 ```
 
-### Table Definitions
+| Table | Holds |
+| :--- | :--- |
+| `documents` | File name, type, size, status, text that was read, page count, error |
+| `document_extractions` | Invoice fields, line items, trust scores, the invoices inside ledgers and batches, method and notes |
+| `document_validations` | Result of each check and the reasons for review |
+| `audit_logs` | Corrections, approvals and values replaced by reprocessing, with who and when |
+| `background_jobs` | Status and progress of each job |
+| `documents_fts` | Full-text search index |
 
-| Table Name | Primary Key | Foreign Key | Column Structure | Purpose |
-| :--- | :--- | :--- | :--- | :--- |
-| **`documents`** | `id` (TEXT) | None | `filename`, `file_type`, `file_size`, `status`, `raw_text`, `total_pages`, `error_message`, `created_at`, `updated_at` | Primary document intake entity and lifecycle state tracking |
-| **`document_extractions`** | `id` (TEXT) | `document_id` -> `documents.id` | `invoice_number`, `invoice_date`, `supplier_name`, `customer_name`, `currency`, `subtotal`, `tax_amount`, `total_amount`, `line_items_json`, `confidence_scores_json`, `missing_fields_json`, `created_at` | Structured financial entities parsed from OCR/LLM output |
-| **`document_validations`** | `id` (TEXT) | `document_id` -> `documents.id` | `is_valid` (INT), `requires_manual_review` (INT), `error_tags_json`, `rules_report_json`, `created_at` | Validation verdicts, math discrepancy logs, and review flags |
-| **`audit_logs`** | `id` (TEXT) | `document_id` -> `documents.id` | `action`, `field_name`, `old_value`, `new_value`, `performed_by`, `timestamp` | Permanent immutable audit trail of human corrections |
+Original files are stored in `data/uploads`. Installing `chromadb` adds meaning-based matches to search; it is optional and not part of the tests.
 
----
+## API
 
-## Core Capabilities & Features
+Interactive documentation is at `http://localhost:8000/docs`. Send `X-API-Key` when `BACKEND_API_KEY` is set.
 
-### 1. Zero-Hallucination AI Ingestion
-- **Greedy Decoding:** Enforces `temperature = 0.0000` across all LLM inference calls to ensure deterministic, reproducible entity extraction.
-- **Explicit Nulls:** The model is prohibited from guessing or fabricating missing vendor names, invoice numbers, or totals.
-- **Magic Byte Verification:** Inspects file headers (`%PDF-`, `PK\x03\x04`, `\x89PNG`) to quarantine corrupted or renamed files before entering the pipeline.
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/documents/upload` | Upload a file and queue it |
+| `GET` | `/api/v1/jobs/{id}` | Progress of a job |
+| `GET` | `/api/v1/documents` | List, filtered by status or supplier |
+| `GET` | `/api/v1/documents/{id}` | Fields, checks and history |
+| `GET` | `/api/v1/documents/{id}/file` | Original file |
+| `PUT` | `/api/v1/documents/{id}/correct` | Correct fields and check again |
+| `POST` | `/api/v1/documents/{id}/approve` | Accept a flagged document |
+| `POST` | `/api/v1/documents/{id}/reprocess` | Read the file again |
+| `DELETE` | `/api/v1/documents/{id}` | Delete the document and its file |
+| `POST` | `/api/v1/reconcile` | Compare two documents |
+| `GET` | `/api/v1/search` | Search |
+| `GET` | `/api/v1/export.csv` | Every invoice as one row |
+| `GET` | `/api/v1/ready` | State of each dependency |
 
-### 2. Deterministic Arithmetic Validation
-- Calculates `Subtotal + Tax Amount == Total Payable` with an IEEE-754 precision tolerance of `0.0500`.
-- Validates that individual `quantity * unit_price == total_price` across every extracted line item.
-- Automatically flags invoices with mathematical discrepancies as `REVIEW_REQUIRED`.
+## Evaluation
 
-### 3. Cross-Document Financial Reconciliation
-- Compares an **Invoice** against a **Bank Statement / Ledger** to verify multi-system alignment.
-- Matches invoice numbers, supplier names, transaction dates, and total charges.
-- Employs fuzzy ratio matching to account for billing entity variations.
-
-### 4. Interactive Review Inspector & Audit Trail
-- Dual-pane interface: Raw extracted source text on the left, structured editable fields on the right.
-- Add, update, or remove line items with real-time recalculation of totals.
-- Every manual override is permanently recorded in the `audit_logs` table with user identity and timestamp.
-
-### 5. Hybrid Semantic & Vector Search
-- Combines ChromaDB dense vector embeddings with SQLite SQL metadata filtering.
-- Supports natural language discovery (e.g., *"find cloud hosting server bills"* or *"quarterly consulting fees"*).
-
----
-
-## Evaluation Benchmark Report
-
-Evaluated across **25 labeled test documents** (PDFs, multi-sheet spreadsheets, CSVs, scanned receipts, and corrupted files). Full report available in [benchmark_report.md](file:///d:/Projects/Intellijent_document_processing/benchmark_report.md).
-
-### 1. Information Extraction Accuracy
+Measured on the 25 labelled files in `benchmark_data`, on the development computer: Windows, a local GPU, `qwen2.5:3b` already loaded, and **Windows' basic OCR because Tesseract was not installed**. The full report, including every wrong field, is in [benchmark_report.md](benchmark_report.md).
 
 | Field Name | True Positives (TP) | False Positives (FP) | False Negatives (FN) | Precision | Recall | F1-Score |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `invoice_number` | 13 | 0 | 7 | 1.0000 | 0.6500 | 0.7879 |
-| `invoice_date` | 13 | 0 | 6 | 1.0000 | 0.6842 | 0.8125 |
-| `supplier_name` | 13 | 1 | 5 | 0.9286 | 0.7222 | 0.8125 |
-| `total_amount` | 14 | 2 | 4 | 0.8750 | 0.7778 | 0.8235 |
-| **Macro Average** | - | - | - | **0.7732** | **0.7668** | **0.6708** |
-| **Micro Average** | 54 | 18 | 22 | **0.7500** | **0.7105** | **0.7297** |
+| `invoice_number` | 15 | 4 | 5 | 0.7895 | 0.7500 | 0.7692 |
+| `invoice_date` | 15 | 0 | 4 | 1.0000 | 0.7895 | 0.8824 |
+| `supplier_name` | 17 | 1 | 2 | 0.9444 | 0.8947 | 0.9189 |
+| `total_amount` | 20 | 0 | 0 | 1.0000 | 1.0000 | 1.0000 |
+| `line_items_count` | 16 | 0 | 0 | 1.0000 | 1.0000 | 1.0000 |
+| **Macro Average** | - | - | - | **0.9468** | **0.8868** | **0.9141** |
+| **Micro Average** | 83 | 5 | 11 | **0.9432** | **0.8830** | **0.9121** |
 
-### 2. End-to-End Processing Latency
+| Pipeline Check | Result | Count |
+| :--- | :---: | :---: |
+| Valid documents processed | **1.0000** | 20 / 20 |
+| Valid documents rejected (failure rate) | **0.0000** | 0 / 20 |
+| Corrupted files rejected | **1.0000** | 5 / 5 |
+| Unhandled crashes | **0** | 0 / 25 |
+| Arithmetic problems caught | **1.0000** | 3 / 3, with 0 false alarms |
 
-| Document Format | Sample Count | Mean Latency | Median Latency | 95th Percentile | Min Latency | Max Latency |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Digital & Scanned PDF** | 10 | 3.7475s | 3.3791s | 4.8616s | 3.0888s | 4.9167s |
-| **Scanned Images & Receipts** | 5 | 2.3501s | 2.3248s | 2.9625s | 1.8309s | 3.0613s |
-| **Spreadsheets (XLSX/CSV)** | 5 | 1.9634s | 1.5991s | 3.1598s | 1.2447s | 3.3702s |
-| **Corrupted / Quarantined** | 5 | 0.0006s | 0.0000s | 0.0020s | 0.0000s | 0.0024s |
-| **Overall Pipeline Average** | **25** | **2.3618s** | **2.5671s** | **4.7193s** | **0.0000s** | **4.9167s** |
+| Average time per file | Seconds |
+| :--- | ---: |
+| PDF | 2.46 |
+| Image | 2.51 |
+| Spreadsheet | 0.00 |
+| All Documents (Overall) | 1.49 |
 
----
+Read these numbers with care: the files are synthetic, the extraction rules were developed with them at hand, and most of the remaining errors come from scans. Accuracy on unfamiliar real invoices will be lower. A wrong value counts as both a false positive and a false negative.
 
-## AI Prompt Engineering & Disclosure
+Reproduce with `python scripts/evaluate_system.py`.
 
-### System Prompt Definition
+## Tests
 
-The Ollama client enforces strict typed extraction via the following calibrated system prompt:
+```bash
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests -t . -p "test_*.py"
+npm test
+```
+
+63 Python tests and 5 website tests cover parsing, OCR, extraction, validation, reconciliation, the API, access control, restart recovery and failures. The AI model is replaced by fixed answers in tests; the evaluation above uses the real one. GitHub Actions runs everything on each push ([ci.yml](.github/workflows/ci.yml)).
+
+## AI prompts and disclosure
+
+The model runs with temperature 0 and must answer in a fixed JSON schema. The prompt is in [ollama_client.py](python_service/extraction/ollama_client.py):
 
 ```text
 You are a strict, high-accuracy financial document information extractor.
 Analyze the provided document text and extract the structured financial data.
-You MUST output ONLY valid JSON conforming to the schema below.
+You MUST output ONLY valid JSON conforming to the given schema.
 CRITICAL RULES:
 1. NEVER invent, hallucinate, or guess values. If a field is not present or uncertain, return null.
 2. Do not invent line items. Only extract line items explicitly printed in the text.
-3. Clean numeric fields: output numbers as floats without currency symbols (e.g. 1250.00, not "$1,250.00").
-4. Output standard ISO 4217 currency code (e.g. USD, EUR, GBP).
-
-JSON Schema:
-{
-  "invoice_number": string | null,
-  "invoice_date": string | null,
-  "supplier_name": string | null,
-  "customer_name": string | null,
-  "currency": string,
-  "subtotal": float | null,
-  "tax_amount": float | null,
-  "total_amount": float | null,
-  "line_items": [
-    {
-      "description": string,
-      "quantity": float,
-      "unit_price": float,
-      "total_price": float
-    }
-  ]
-}
+3. Clean numeric fields: output numbers as floats without currency symbols (e.g. 1250.00, not "$1,250.00"). Keep minus signs.
+4. Output the ISO 4217 currency code (e.g. USD, EUR, GBP).
+5. supplier_name is the business that issued the document, usually the name at the top. customer_name is who is billed ("Bill to").
+6. Copy subtotal, tax and total exactly as printed, even if they do not add up.
+7. Tax, shipping and totals rows are not line items.
 ```
 
-### Inference Hyperparameters
-- **Temperature:** `0.0000` (Strict greedy argmax sampling; eliminates non-deterministic variance).
-- **Top-P:** `0.1000` (Nucleus cutoff restricted to high-confidence probability mass).
-- **Format:** `json` (Constrained decoding ensuring parseable JSON trees).
+The model is the standard `qwen2.5:3b`; it has not been fine-tuned. `scripts/tune_qwen3b_lora.py` is an untested starting point, and its dataset is built from the benchmark files, so a model trained on it must be evaluated on different documents.
 
-### AI-Assisted Development Disclosure
-In accordance with submission requirements, development of this project utilized:
-- **Local Ollama Qwen 2.5 3B:** Powering zero-shot document entity extraction.
-- **Antigravity AI Agent:** Orchestrating codebase scaffolding, refactoring, and test automation.
-- **CodeRabbit:** Automated static analysis and code review.
+AI tools used in development: Ollama Qwen 2.5 3B (extraction at runtime), Antigravity (first version), CodeRabbit (review), and Claude Code (audit, fixes and version 2).
 
----
+## Walkthrough outline
 
-## Recorded Walkthrough Video Guide
-
-When recording the required 3–5 minute demonstration video for evaluators, follow this workflow:
-
-1. **System Startup (0:00 - 0:45):** Demonstrate running `.\scripts\dev.ps1` or `docker compose up`, highlighting FastAPI listening on 8000 and Next.js on 3000.
-2. **Multi-Format Ingestion (0:45 - 1:45):** Drag and drop a multi-page PDF, a scanned receipt image, and an Excel spreadsheet into the upload zone; observe real-time progress bar.
-3. **Dual-Pane Inspector & Math Validation (1:45 - 2:45):** Open an invoice flagged as `REVIEW_REQUIRED`. Point out the math discrepancy (`subtotal + tax != total`), edit the incorrect field, observe instant recalculation, save, and show the audit log record.
-4. **Cross-Document Reconciliation (2:45 - 3:30):** Navigate to the **Cross-Reconcile** tab, select an invoice and a corresponding bank ledger, run reconciliation, and highlight the match score.
-5. **Hybrid Semantic Search (3:30 - 4:15):** Perform a natural language search query (e.g. *"cloud hosting"*) to demonstrate semantic vector retrieval.
-
----
-
-## Design System & Palette
-
-Extract me features an enterprise accounting interface built on a strict 4-color palette:
-
-| Swatch | Color Name | RGB Value | Hex Code | Role in Application |
-| :---: | :--- | :--- | :--- | :--- |
-| <img src="https://via.placeholder.com/20/071b2b/071b2b.png" width="20" height="20" /> | **Deep Navy** | `rgb(7, 27, 43)` | `#071b2b` | Primary dark authority, navbar header, table headers, dark badges |
-| <img src="https://via.placeholder.com/20/167d8d/167d8d.png" width="20" height="20" /> | **Oceanic Teal** | `rgb(22, 125, 141)` | `#167d8d` | Primary call-to-action buttons, active tab states, focus rings |
-| <img src="https://via.placeholder.com/20/b9e4e8/b9e4e8.png" width="20" height="20" /> | **Glacier Soft Aqua** | `rgb(185, 228, 232)` | `#b9e4e8` | Card borders, hover highlights, subtle badge containers |
-| <img src="https://via.placeholder.com/20/eeeeee/eeeeee.png" width="20" height="20" /> | **Platinum Canvas** | `rgb(238, 238, 238)` | `#eeeeee` | Page canvas background, alternating table row striping |
-
----
-
-## API Reference
-
-The FastAPI microservice provides 10 core endpoints:
-
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `POST` | `/api/v1/documents/upload` | Multipart file upload; queues background parsing job |
-| `GET` | `/api/v1/documents` | List all indexed documents with status and metadata |
-| `GET` | `/api/v1/documents/{id}` | Retrieve document details, extracted entities, and audit logs |
-| `PUT` | `/api/v1/documents/{id}/correct` | Save manual auditor corrections and trigger re-validation |
-| `POST` | `/api/v1/documents/{id}/reprocess` | Re-run LLM extraction and arithmetic verification |
-| `DELETE` | `/api/v1/documents/{id}` | Cascade-delete document, extractions, validations, and vectors |
-| `POST` | `/api/v1/reconcile` | Cross-reconcile an invoice document against a ledger statement |
-| `GET` | `/api/v1/search` | Execute hybrid keyword and vector semantic search |
-| `GET` | `/api/v1/jobs/{id}` | Poll background processing job status and progress |
-| `GET` | `/api/v1/health` | Service health probe returning operational status |
-
----
-
-## Test Suite & Benchmarks
-
-The automated test suite verifies ingestion, parsing, extraction, validation, and database operations:
-
-```bash
-python -m unittest discover -s tests -p "test_*.py"
-```
-
-### Verified Test Results
-
-| Test Module | Coverage Scope | Status | Execution Latency |
-| :--- | :--- | :--- | :--- |
-| `test_parsers.py` | PDF vector parsing, image metadata, Excel/CSV ingestion | **Passed** | Verified in suite |
-| `test_corrupted_handler.py` | Magic-byte checks, corrupted files, zero-byte rejection | **Passed** | Verified in suite |
-| `test_validation_engine.py` | Subtotal + Tax math rules, line item totals, date validity | **Passed** | Verified in suite |
-| `test_api_endpoints.py` | Asynchronous upload, status polling, document retrieval | **Passed** | Verified in suite |
-| `test_database.py` | SQLite WAL mode, relational schema, cascade deletion | **Passed** | Verified in suite |
-| **Total Test Suite** | **19 integration & unit tests** | **19 / 19 Passed** | **8.5430s** |
-
----
+1. Start the app and sign in.
+2. Drop a PDF, a scan and a spreadsheet together and follow the queue.
+3. Open the invoice that does not add up, correct it beside the original, save, and show the history.
+4. Upload the same invoice twice to show the duplicate check.
+5. Reconcile `pdf_02_multi_item.pdf` with `sheet_02_discrepant_register.xlsx` to show a wrong total being caught.
+6. Search in plain words and export to CSV.
 
 ## License
 
-Distributed under the MIT License. See `LICENSE` for details.
+MIT

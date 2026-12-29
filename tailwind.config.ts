@@ -9,8 +9,6 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        background: "var(--background)",
-        foreground: "var(--foreground)",
         palette: {
           navy: "#071b2b",       // rgb(7, 27, 43)
           "navy-light": "#0d2d47",
@@ -21,6 +19,9 @@ const config: Config = {
           "aqua-tint": "#f2f9fa",
           platinum: "#eeeeee",   // rgb(238, 238, 238)
           "platinum-dark": "#e0e0e0",
+          canvas: "#f5f7f8",
+          line: "#d4dfe2",
+          muted: "#54666f",     // 5.9:1 on white
         },
       },
     },

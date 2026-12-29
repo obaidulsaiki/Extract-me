@@ -13,9 +13,10 @@ MAGIC_BYTES = {
     ".tif": (b"II*\x00", b"MM\x00*"),
     ".tiff": (b"II*\x00", b"MM\x00*"),
     ".xlsx": b"PK\x03\x04",
+    ".xls": b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",
 }
 
-MAX_FILE_SIZE = 100 * 1024 * 1024  # 100MB limit
+MAX_FILE_SIZE = int(os.getenv("MAX_UPLOAD_MB", "100")) * 1024 * 1024
 
 def validate_file_integrity(content_bytes: bytes, filename: str) -> Tuple[bool, str]:
     """

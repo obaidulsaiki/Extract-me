@@ -2,6 +2,7 @@ import unittest
 import os
 import io
 import tempfile
+from unittest.mock import patch
 import pymupdf
 from fastapi.testclient import TestClient
 from python_service.main import app
@@ -24,6 +25,10 @@ class TestApiAndJobManager(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self.temp_dir.name, "test_jobs.db")
+        # Keep API calls away from the real database
+        env = patch.dict(os.environ, {"DATABASE_PATH": self.db_path})
+        env.start()
+        self.addCleanup(env.stop)
         init_db(self.db_path)
         init_job_tables(self.db_path)
         self.client = TestClient(app)

@@ -1,27 +1,34 @@
-import os
-import uuid
-import json
 import logging
-import sqlite3
+import os
 import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import Optional, Dict, Any, List
+from typing import Any, Dict, List, Optional
 from python_service.db.database import (
     get_db_connection,
-    init_db,
-    save_document_record,
+    get_document_details,
+    get_duplicate_candidates,
+    index_text,
+    record_reprocess_changes,
     save_extraction_record,
     save_validation_record,
+    set_document_failed,
 )
-from python_service.parsers.pdf_parser import extract_pdf
-from python_service.parsers.ocr_engine import extract_image_text
-from python_service.parsers.spreadsheet_parser import extract_spreadsheet
-from python_service.parsers.corrupted_handler import validate_file_integrity
-from python_service.extraction.extractor import extract_invoice_data
-from python_service.validation.engine import validate_invoice
+from python_service.extraction.extractor import extract_document
+from python_service.extraction.schemas import ExtractedInvoice
+from python_service.parsers.router import parse_file
+from python_service.schemas import PageContent
 from python_service.search.hybrid_search import index_document_vector
+from python_service.storage import load_upload
+from python_service.validation.engine import validate_invoice
 
 logger = logging.getLogger("job-manager")
+
+# A fixed number of workers keeps a large batch from exhausting memory or flooding the AI model
+JOB_WORKERS = max(1, int(os.getenv("JOB_WORKERS", "2")))
+_pool = ThreadPoolExecutor(max_workers=JOB_WORKERS, thread_name_prefix="job")
+_write_lock = threading.Lock()
 
 def init_job_tables(db_path: Optional[str] = None):
     conn = get_db_connection(db_path)
@@ -77,120 +84,119 @@ def get_job_status(job_id: str, db_path: Optional[str] = None) -> Optional[Dict[
     conn.close()
     return dict(row) if row else None
 
+def validate_stored_document(document_id: str, extracted: ExtractedInvoice, filename: str, db_path: Optional[str] = None):
+    """Validates an extraction that is already saved, comparing it with every other stored document."""
+    others = [ExtractedInvoice(**c) for c in get_duplicate_candidates(document_id, db_path=db_path)]
+    return validate_invoice(extracted, filename, existing_docs=others)
+
+def extract_and_store(
+    job_id: str,
+    document_id: str,
+    filename: str,
+    pages: List[PageContent],
+    db_path: Optional[str] = None
+):
+    """Runs extraction, validation and indexing on parsed pages and replaces the stored results."""
+    extracted = extract_document(
+        pages, progress=lambda done: update_job_status(job_id, "PROCESSING", round(0.35 + 0.5 * done, 2), db_path=db_path))
+    text = "\n\n".join(p.text for p in pages if p.text)
+
+    # One document is stored at a time, so two copies finishing together cannot miss each other
+    with _write_lock:
+        current = get_document_details(document_id, db_path=db_path)
+        if not current:
+            logger.info(f"Document {document_id} was deleted during processing. Aborting job {job_id}.")
+            return
+        save_extraction_record(document_id, extracted.model_dump(), db_path=db_path)
+        record_reprocess_changes(document_id, current.get("extraction"), extracted.model_dump(), db_path=db_path)
+        report = validate_stored_document(document_id, extracted, filename, db_path=db_path)
+        save_validation_record(document_id, report.model_dump(), db_path=db_path)
+
+        status = "REVIEW_REQUIRED" if report.requires_manual_review else "COMPLETED"
+        conn = get_db_connection(db_path)
+        with conn:
+            conn.execute(
+                "UPDATE documents SET status = ?, raw_text = ?, total_pages = ?, error_message = NULL, updated_at = ? WHERE id = ?",
+                (status, text, len(pages), datetime.now(timezone.utc).isoformat(), document_id)
+            )
+        conn.close()
+
+    index_text(document_id, f"{filename} {extracted.supplier_name or ''} {text}", db_path=db_path)
+    index_document_vector(
+        document_id=document_id,
+        document_text=text,
+        metadata={
+            "filename": filename,
+            "file_type": os.path.splitext(filename)[1].lower(),
+            "supplier_name": extracted.supplier_name,
+            "invoice_number": extracted.invoice_number,
+            "total_amount": extracted.total_amount
+        }
+    )
+    update_job_status(job_id, "COMPLETED", 1.0, db_path=db_path)
+    logger.info(f"Job {job_id} for document {document_id} completed successfully (status: {status}).")
+
+def _run(job_id: str, document_id: str, work, db_path: Optional[str]) -> None:
+    """Runs a job and records any failure on both the job and its document."""
+    try:
+        update_job_status(job_id, "PROCESSING", 0.10, db_path=db_path)
+        work()
+    except Exception as e:
+        # Expected problems with the file read cleanly; anything else keeps its traceback in the log
+        logger.error(f"Job {job_id} failed: {e}", exc_info=not isinstance(e, ValueError))
+        set_document_failed(document_id, str(e), db_path=db_path)
+        update_job_status(job_id, "FAILED", 1.0, error=str(e), db_path=db_path)
+
 def process_document_job_sync(
     job_id: str,
     document_id: str,
     filename: str,
-    content_bytes: bytes,
+    content_bytes: Optional[bytes] = None,
     db_path: Optional[str] = None
 ):
-    """
-    Executes full processing lifecycle: validation -> parsing -> extraction -> rule check -> indexing.
-    Runs asynchronously in thread or worker.
-    """
-    update_job_status(job_id, "PROCESSING", 0.10, db_path=db_path)
-    ext = os.path.splitext(filename)[1].lower()
-
-    try:
-        # 1. Integrity check
-        is_valid, err_msg = validate_file_integrity(content_bytes, filename)
-        if not is_valid:
-            conn = get_db_connection(db_path)
-            with conn:
-                conn.execute("UPDATE documents SET status = 'FAILED', error_message = ? WHERE id = ?", (err_msg, document_id))
-            conn.close()
-            update_job_status(job_id, "FAILED", 1.0, error=err_msg, db_path=db_path)
-            return
-
+    """Runs the full lifecycle: integrity check, parsing, extraction, validation, indexing."""
+    def work():
+        content = content_bytes if content_bytes is not None else load_upload(document_id, db_path)
+        if content is None:
+            raise ValueError("The original file is no longer available. Please upload it again.")
+        parsed = parse_file(content, filename)
+        if parsed.status != "success":
+            raise ValueError(parsed.error or "The file could not be read.")
         update_job_status(job_id, "PROCESSING", 0.35, db_path=db_path)
+        extract_and_store(job_id, document_id, filename, parsed.pages, db_path)
 
-        # 2. Ingestion & text extraction
-        parse_res = None
-        if ext == ".pdf":
-            parse_res = extract_pdf(content_bytes, filename)
-        elif ext in [".jpg", ".jpeg", ".png", ".tif", ".tiff"]:
-            page = extract_image_text(content_bytes, filename)
-            from python_service.schemas import DocumentParseResult
-            parse_res = DocumentParseResult(
-                filename=filename, file_type=ext, total_pages=1, text_length=len(page.text),
-                status="success", pages=[page]
-            )
-        elif ext in [".xlsx", ".xls", ".csv"]:
-            parse_res = extract_spreadsheet(content_bytes, filename)
-        else:
-            raise ValueError(f"Unsupported format: {ext}")
+    _run(job_id, document_id, work, db_path)
 
-        if parse_res.status != "success":
-            raise RuntimeError(parse_res.error or "Parser error")
-
-        update_job_status(job_id, "PROCESSING", 0.65, db_path=db_path)
-
-        # 3. AI Information Extraction
-        combined_text = "\n\n".join([p.text for p in parse_res.pages if p.text])
-        extracted_invoice = extract_invoice_data(combined_text)
-        # Check if document was deleted while parsing
-        conn_chk = get_db_connection(db_path)
-        doc_exists = conn_chk.execute("SELECT 1 FROM documents WHERE id = ?", (document_id,)).fetchone()
-        conn_chk.close()
-        if not doc_exists:
-            logger.info(f"Document {document_id} was deleted during processing. Aborting job {job_id}.")
-            return
-
-        save_extraction_record(document_id, extracted_invoice.model_dump(), db_path=db_path)
-
-        update_job_status(job_id, "PROCESSING", 0.85, db_path=db_path)
-
-        # 4. Mathematical & Business Validation
-        val_report = validate_invoice(extracted_invoice, filename)
-        save_validation_record(document_id, val_report.model_dump(), db_path=db_path)
-
-        # 5. Hybrid Search Indexing
-        index_document_vector(
-            document_id=document_id,
-            document_text=combined_text,
-            metadata={
-                "filename": filename,
-                "file_type": ext,
-                "supplier_name": extracted_invoice.supplier_name,
-                "invoice_number": extracted_invoice.invoice_number,
-                "total_amount": extracted_invoice.total_amount
-            }
-        )
-
-        # 6. Update document state
-        final_doc_status = "REVIEW_REQUIRED" if val_report.requires_manual_review else "COMPLETED"
-        conn = get_db_connection(db_path)
-        with conn:
-            conn.execute(
-                "UPDATE documents SET status = ?, raw_text = ?, total_pages = ?, updated_at = ? WHERE id = ?",
-                (final_doc_status, combined_text, parse_res.total_pages, datetime.now(timezone.utc).isoformat(), document_id)
-            )
-        conn.close()
-
-        update_job_status(job_id, "COMPLETED", 1.0, db_path=db_path)
-        logger.info(f"Job {job_id} for document {document_id} completed successfully (status: {final_doc_status}).")
-
-    except Exception as e:
-        logger.error(f"Job {job_id} failed: {e}", exc_info=True)
-        conn = get_db_connection(db_path)
-        with conn:
-            conn.execute("UPDATE documents SET status = 'FAILED', error_message = ? WHERE id = ?", (str(e), document_id))
-        conn.close()
-        update_job_status(job_id, "FAILED", 1.0, error=str(e), db_path=db_path)
-
-def enqueue_document_job(
-    document_id: str,
-    filename: str,
-    content_bytes: bytes,
-    db_path: Optional[str] = None
-) -> str:
-    """Creates a background job record and spawns asynchronous worker thread."""
-    init_job_tables(db_path)
+def enqueue_document_job(document_id: str, filename: str, db_path: Optional[str] = None) -> str:
+    """Queues a document whose original file is already saved."""
     job_id = create_job(document_id, db_path=db_path)
-    t = threading.Thread(
-        target=process_document_job_sync,
-        args=(job_id, document_id, filename, content_bytes, db_path),
-        daemon=True
-    )
-    t.start()
+    _pool.submit(process_document_job_sync, job_id, document_id, filename, None, db_path)
     return job_id
+
+def enqueue_text_reprocess(document_id: str, filename: str, text: str, db_path: Optional[str] = None) -> str:
+    """Reprocesses from saved text, for documents uploaded before original files were kept."""
+    job_id = create_job(document_id, db_path=db_path)
+    pages = [PageContent(page_number=1, text=text)]
+    _pool.submit(_run, job_id, document_id, lambda: extract_and_store(job_id, document_id, filename, pages, db_path), db_path)
+    return job_id
+
+def resume_interrupted_jobs(db_path: Optional[str] = None) -> int:
+    """Restarts jobs that were waiting or running when the service last stopped."""
+    conn = get_db_connection(db_path)
+    rows = conn.execute("""
+        SELECT j.id, j.document_id, d.filename FROM background_jobs j
+        JOIN documents d ON d.id = j.document_id
+        WHERE j.status IN ('QUEUED', 'PROCESSING') ORDER BY j.created_at
+    """).fetchall()
+    conn.close()
+    for row in rows:
+        _pool.submit(process_document_job_sync, row["id"], row["document_id"], row["filename"], None, db_path)
+    if rows:
+        logger.info(f"Resumed {len(rows)} interrupted job(s).")
+    return len(rows)
+
+def pending_jobs(db_path: Optional[str] = None) -> int:
+    conn = get_db_connection(db_path)
+    count = conn.execute("SELECT COUNT(*) FROM background_jobs WHERE status IN ('QUEUED', 'PROCESSING')").fetchone()[0]
+    conn.close()
+    return count

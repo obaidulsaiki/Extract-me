@@ -2,97 +2,54 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --background: #eeeeee; /* rgb(238, 238, 238) */
-  --foreground: #071b2b; /* rgb(7, 27, 43) */
-  --color-navy: #071b2b;
-  --color-teal: #167d8d;
-  --color-aqua: #b9e4e8;
-  --color-platinum: #eeeeee;
+@layer base {
+  body {
+    @apply bg-palette-canvas text-palette-navy antialiased;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-palette-teal;
+  }
+  h1 {
+    @apply text-xl font-semibold;
+  }
+  h2 {
+    @apply text-[15px] font-semibold;
+  }
 }
 
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", "Helvetica Neue", Arial, sans-serif;
-  letter-spacing: -0.012em;
-  -webkit-font-smoothing: antialiased;
+@layer components {
+  .panel {
+    @apply rounded-lg border border-palette-line bg-white;
+  }
+  .btn {
+    @apply inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-palette-line bg-white px-3.5 text-sm font-medium text-palette-navy transition-colors hover:border-palette-teal hover:text-palette-teal-hover disabled:pointer-events-none disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply border-palette-teal bg-palette-teal text-white hover:border-palette-teal-hover hover:bg-palette-teal-hover hover:text-white;
+  }
+  .btn-danger {
+    @apply hover:border-rose-600 hover:text-rose-700;
+  }
+  .input {
+    @apply h-9 w-full rounded-md border border-palette-line bg-white px-2.5 text-sm text-palette-navy placeholder:text-palette-muted focus:border-palette-teal focus:outline-none focus:ring-2 focus:ring-palette-aqua;
+  }
+  .amount {
+    @apply text-right tabular-nums;
+  }
+  .th {
+    @apply px-4 py-2.5 text-left text-xs font-medium text-palette-muted;
+  }
+  .td {
+    @apply px-4 py-3 align-top;
+  }
 }
 
-/* High-density Enterprise Surface Cards */
-.enterprise-card {
-  background: #ffffff;
-  border: 1px solid #d4dfe2;
-  box-shadow: 0 1px 3px 0 rgba(7, 27, 43, 0.05), 0 1px 2px -1px rgba(7, 27, 43, 0.05);
-  border-radius: 1rem;
-}
-
-.enterprise-card-interactive {
-  background: #ffffff;
-  border: 1px solid #d4dfe2;
-  box-shadow: 0 1px 3px 0 rgba(7, 27, 43, 0.05);
-  border-radius: 1rem;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.enterprise-card-interactive:hover {
-  border-color: #167d8d;
-  box-shadow: 0 4px 12px -2px rgba(22, 125, 141, 0.12), 0 2px 4px -2px rgba(7, 27, 43, 0.04);
-}
-
-/* Primary Action Buttons */
-.btn-teal {
-  background-color: #167d8d;
-  color: #ffffff;
-  font-weight: 600;
-  border-radius: 0.625rem;
-  transition: background-color 0.15s ease-in-out;
-}
-.btn-teal:hover {
-  background-color: #126471;
-}
-
-.btn-navy {
-  background-color: #071b2b;
-  color: #ffffff;
-  font-weight: 600;
-  border-radius: 0.625rem;
-  transition: background-color 0.15s ease-in-out;
-}
-.btn-navy:hover {
-  background-color: #0d2d47;
-}
-
-/* Status Badges */
-.badge-teal {
-  background-color: #e3f4f6;
-  color: #167d8d;
-  border: 1px solid #b9e4e8;
-}
-
-.badge-navy {
-  background-color: #071b2b;
-  color: #ffffff;
-}
-
-.badge-aqua {
-  background-color: #b9e4e8;
-  color: #071b2b;
-  font-weight: 600;
-}
-
-/* Custom crisp enterprise scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: #eeeeee;
-}
-::-webkit-scrollbar-thumb {
-  background: #b9e4e8;
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #167d8d;
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

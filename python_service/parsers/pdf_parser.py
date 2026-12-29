@@ -1,13 +1,17 @@
 import io
 import logging
+import os
 from typing import List, Tuple
 import pymupdf as fitz
 from python_service.schemas import DocumentParseResult, PageContent, TableData
+from python_service.parsers.layout import rows_from_words
 from python_service.parsers.ocr_engine import extract_image_text
 
 logger = logging.getLogger("pdf-parser")
 
-def extract_pdf(content_bytes: bytes, filename: str) -> DocumentParseResult:
+MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "2000"))
+
+def extract_pdf(content_bytes: bytes, filename: str, include_tables: bool = True) -> DocumentParseResult:
     """
     Extracts text and tables from a digital PDF using PyMuPDF.
     Detects scanned pages (low text density + images) and invokes OCR fallback.
@@ -24,12 +28,21 @@ def extract_pdf(content_bytes: bytes, filename: str) -> DocumentParseResult:
         )
 
     total_pages = len(doc)
+    problem = None
+    if doc.needs_pass:
+        problem = "This PDF is password protected. Remove the password and upload it again."
+    elif total_pages > MAX_PDF_PAGES:
+        problem = f"This PDF has {total_pages} pages; the limit is {MAX_PDF_PAGES}."
+    if problem:
+        doc.close()
+        return DocumentParseResult(filename=filename, file_type=".pdf", status="error", error=problem)
+
     pages: List[PageContent] = []
     total_text_length = 0
 
     for page_idx in range(total_pages):
         page = doc[page_idx]
-        text = page.get_text("text").strip()
+        text = rows_from_words((w[0], w[1], w[2], w[3], w[4]) for w in page.get_text("words"))
         images = page.get_images(full=True)
         image_count = len(images)
 
@@ -51,7 +64,8 @@ def extract_pdf(content_bytes: bytes, filename: str) -> DocumentParseResult:
         # Table detection via PyMuPDF find_tables if digital
         tables: List[TableData] = []
         try:
-            tab_finder = page.find_tables()
+            # Slow on long files, so only done when the caller wants table grids
+            tab_finder = page.find_tables() if include_tables else None
             if tab_finder and len(tab_finder.tables) > 0:
                 for idx, t in enumerate(tab_finder.tables):
                     extracted = t.extract()

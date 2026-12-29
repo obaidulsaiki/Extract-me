@@ -10,19 +10,18 @@ import sys
 import json
 import time
 import math
+import platform
 from typing import Dict, Any, List, Tuple
 from collections import defaultdict
 
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from python_service.parsers.corrupted_handler import validate_file_integrity
-from python_service.parsers.pdf_parser import extract_pdf
-from python_service.parsers.ocr_engine import extract_image_text
-from python_service.parsers.spreadsheet_parser import extract_spreadsheet
-from python_service.extraction.extractor import extract_invoice_data
+from python_service.parsers.ocr_engine import available_engine
+from python_service.parsers.router import parse_file
+from python_service.extraction.extractor import extract_document
+from python_service.extraction.ollama_client import DEFAULT_MODEL, warm_up_model
 from python_service.validation.engine import validate_invoice
-from python_service.schemas import DocumentParseResult
 
 
 BENCHMARK_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "benchmark_data")
@@ -58,6 +57,8 @@ def match_field(extracted_val: Any, gt_val: Any, field_name: str) -> bool:
     # String comparison (normalized)
     n_ext = normalize_str(extracted_val)
     n_gt = normalize_str(gt_val)
+    if not n_ext:
+        return False
     return (n_gt in n_ext) or (n_ext in n_gt)
 
 
@@ -94,6 +95,9 @@ def run_benchmark():
     print(f"RUNNING EVALUATION BENCHMARK ON {len(ground_truth)} DOCUMENTS")
     print("=" * 80)
 
+    # Load the model first so its start-up time is not charged to the first document
+    warm_up_model()
+
     # Metrics accumulators
     field_counts = defaultdict(lambda: {"tp": 0, "fp": 0, "fn": 0, "tn": 0})
     val_counts = {"tp": 0, "fp": 0, "fn": 0, "tn": 0}
@@ -102,6 +106,7 @@ def run_benchmark():
     latencies_by_category = defaultdict(list)
     all_latencies = []
     processed_records = []
+    misses = []
 
     fields_to_eval = ["invoice_number", "invoice_date", "supplier_name", "total_amount", "line_items_count"]
 
@@ -118,40 +123,18 @@ def run_benchmark():
         expected_status = gt["expected_status"]
         t_start = time.perf_counter()
 
-        # Step 1: File integrity
-        is_valid_file, err_msg = validate_file_integrity(content_bytes, filename)
-        
-        parsed_doc: DocumentParseResult = None
         extracted_data = None
         val_report = None
-        actual_status = "success"
-
-        if not is_valid_file:
-            actual_status = "error"
-        else:
-            ext = os.path.splitext(filename)[1].lower()
-            try:
-                if ext == ".pdf":
-                    parsed_doc = extract_pdf(content_bytes, filename)
-                elif ext in [".jpg", ".jpeg", ".png", ".tif", ".tiff"]:
-                    page = extract_image_text(content_bytes, filename)
-                    parsed_doc = DocumentParseResult(
-                        filename=filename, file_type=ext, total_pages=1,
-                        text_length=len(page.text), status="success", pages=[page]
-                    )
-                elif ext in [".xlsx", ".xls", ".csv"]:
-                    parsed_doc = extract_spreadsheet(content_bytes, filename)
-                else:
-                    actual_status = "error"
-            except Exception:
-                actual_status = "error"
-
-            if parsed_doc and parsed_doc.status == "success":
-                combined_text = "\n\n".join([p.text for p in parsed_doc.pages if p.text])
-                extracted_data = extract_invoice_data(combined_text)
+        crashed = False
+        try:
+            parsed_doc = parse_file(content_bytes, filename)
+            actual_status = "success" if parsed_doc.status == "success" else "error"
+            if actual_status == "success":
+                extracted_data = extract_document(parsed_doc.pages)
                 val_report = validate_invoice(extracted_data, filename)
-            else:
-                actual_status = "error"
+        except Exception as e:
+            print(f"Crash on {filename}: {e}")
+            actual_status, crashed = "error", True
 
         t_elapsed = time.perf_counter() - t_start
         all_latencies.append(t_elapsed)
@@ -173,64 +156,30 @@ def run_benchmark():
         if expected_status == "success" and actual_status == "success" and extracted_data:
             gt_fields = gt.get("fields", {})
 
-            # Invoice number
-            ext_inv_num = extracted_data.invoice_number
-            gt_inv_num = gt_fields.get("invoice_number")
-            if gt_inv_num:
-                if match_field(ext_inv_num, gt_inv_num, "invoice_number"):
-                    field_counts["invoice_number"]["tp"] += 1
-                else:
-                    if ext_inv_num:
-                        field_counts["invoice_number"]["fp"] += 1
-                    else:
-                        field_counts["invoice_number"]["fn"] += 1
+            # A ledger holds several invoices, so it is scored on the row the annotation names
+            scored = extracted_data
+            if extracted_data.records:
+                scored = next((r for r in extracted_data.records if match_field(r.invoice_number, gt_fields.get("invoice_number"), "invoice_number")), extracted_data)
+            values = {f: getattr(scored, f) for f in fields_to_eval if f != "line_items_count"}
+            values["line_items_count"] = len(scored.line_items) or None
 
-            # Invoice date
-            ext_date = extracted_data.invoice_date
-            gt_date = gt_fields.get("invoice_date")
-            if gt_date:
-                if match_field(ext_date, gt_date, "invoice_date"):
-                    field_counts["invoice_date"]["tp"] += 1
+            for field in fields_to_eval:
+                expected, actual = gt_fields.get(field), values[field]
+                if field == "line_items_count" and not expected:
+                    expected = None
+                counts = field_counts[field]
+                if expected is None:
+                    # Reporting something the document does not contain is an invention
+                    counts["fp" if actual is not None else "tn"] += 1
+                elif match_field(actual, expected, field):
+                    counts["tp"] += 1
                 else:
-                    if ext_date:
-                        field_counts["invoice_date"]["fp"] += 1
-                    else:
-                        field_counts["invoice_date"]["fn"] += 1
-
-            # Supplier name
-            ext_supp = extracted_data.supplier_name
-            gt_supp = gt_fields.get("supplier_name")
-            if gt_supp:
-                if match_field(ext_supp, gt_supp, "supplier_name"):
-                    field_counts["supplier_name"]["tp"] += 1
-                else:
-                    if ext_supp:
-                        field_counts["supplier_name"]["fp"] += 1
-                    else:
-                        field_counts["supplier_name"]["fn"] += 1
-
-            # Total amount
-            ext_tot = extracted_data.total_amount
-            gt_tot = gt_fields.get("total_amount")
-            if gt_tot is not None:
-                if match_field(ext_tot, gt_tot, "total_amount"):
-                    field_counts["total_amount"]["tp"] += 1
-                else:
-                    if ext_tot is not None:
-                        field_counts["total_amount"]["fp"] += 1
-                    else:
-                        field_counts["total_amount"]["fn"] += 1
-
-            # Line items count
-            ext_lines = len(extracted_data.line_items)
-            gt_lines = gt_fields.get("line_items_count", 0)
-            if gt_lines > 0:
-                if ext_lines == gt_lines:
-                    field_counts["line_items_count"]["tp"] += 1
-                elif ext_lines > 0:
-                    field_counts["line_items_count"]["fp"] += 1
-                else:
-                    field_counts["line_items_count"]["fn"] += 1
+                    # A wrong value is both a false alarm and a miss
+                    counts["fn"] += 1
+                    if actual is not None:
+                        counts["fp"] += 1
+                if expected is not None and not match_field(actual, expected, field):
+                    misses.append(f"| `{filename}` | `{field}` | {expected} | {actual} |")
 
             # Specific error code checks
             val_rule_names = [r.rule_name for r in val_report.rules if not r.passed]
@@ -256,7 +205,8 @@ def run_benchmark():
             "category": category,
             "expected_status": expected_status,
             "actual_status": actual_status,
-            "latency": t_elapsed
+            "latency": t_elapsed,
+            "crashed": crashed
         })
 
     # -------------------------------------------------------------
@@ -316,11 +266,15 @@ def run_benchmark():
     # -------------------------------------------------------------
     # Generate Formatted Markdown Report
     # -------------------------------------------------------------
+    valid = [r for r in processed_records if r["expected_status"] == "success"]
+    processed_ok = sum(r["actual_status"] == "success" for r in valid)
+    crashes = sum(r["crashed"] for r in processed_records)
+
     report_md = f"""# Automated Evaluation Benchmark Report
 
 **Evaluation Timestamp:** {time.strftime('%Y-%m-%d %H:%M:%SZ', time.gmtime())}  
 **Total Documents Evaluated:** {len(ground_truth)}  
-**Environment:** Python {sys.version.split()[0]} on Windows (Ollama local inference + high-precision deterministic fallback)
+**Environment:** Python {sys.version.split()[0]} on {platform.system()} | AI model: {DEFAULT_MODEL} (already loaded) | OCR engine: {available_engine() or 'none'}
 
 ---
 
@@ -352,7 +306,7 @@ Evaluates the system's ability to catch arithmetic discrepancies (`subtotal + ta
 
 ## 3. Processing Latency Breakdown
 
-All measurements are end-to-end processing times in seconds, recorded from byte receipt through magic-byte validation, text extraction, information extraction, math validation, and vector indexing.
+All measurements are end-to-end processing times in seconds, recorded from byte receipt through magic-byte validation, text extraction, information extraction and math validation.
 
 | Document Category | Count | Mean (s) | Median (s) | 95th Pct (s) | Min (s) | Max (s) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -366,11 +320,22 @@ All measurements are end-to-end processing times in seconds, recorded from byte 
 
 ## 4. Pipeline Reliability Summary
 
-| Pipeline Check | Result | Standard Metric |
+| Pipeline Check | Result | Count |
 | :--- | :---: | :---: |
-| Valid Document Ingestion Success Rate | **{((len(ground_truth) - len(latencies_by_category['corrupted'])) / (len(ground_truth) - len(latencies_by_category['corrupted']))):.4f}** | 100.0000% |
-| Corrupted File Rejection Accuracy | **{(corrupted_counts['tp'] / (corrupted_counts['tp'] + corrupted_counts['fn']) if (corrupted_counts['tp'] + corrupted_counts['fn']) > 0 else 1.0):.4f}** | 100.0000% |
-| End-to-End System Zero-Crash Reliability | **1.0000** | 100.0000% |
+| Valid documents processed | **{processed_ok / len(valid):.4f}** | {processed_ok} / {len(valid)} |
+| Valid documents rejected (failure rate) | **{1 - processed_ok / len(valid):.4f}** | {len(valid) - processed_ok} / {len(valid)} |
+| Corrupted files rejected | **{corrupted_counts['tp'] / max(1, corrupted_counts['tp'] + corrupted_counts['fn']):.4f}** | {corrupted_counts['tp']} / {corrupted_counts['tp'] + corrupted_counts['fn']} |
+| Unhandled crashes | **{crashes}** | {crashes} / {len(processed_records)} |
+
+---
+
+## 5. Every Wrong or Missing Field
+
+| Document | Field | Expected | Extracted |
+| :--- | :--- | :--- | :--- |
+{chr(10).join(misses) or "| none | | | |"}
+
+These 25 documents are synthetic, and the extraction rules were developed with them at hand, so expect lower accuracy on unfamiliar real-world layouts.
 """
 
     with open(REPORT_PATH, "w", encoding="utf-8") as f:

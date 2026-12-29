@@ -19,7 +19,21 @@ def extract_spreadsheet(content_bytes: bytes, filename: str) -> DocumentParseRes
     total_text = []
 
     try:
-        if ext in [".xlsx", ".xls"]:
+        if ext == ".xls":
+            # Old binary format, read through pandas and xlrd
+            try:
+                sheets = pd.read_excel(io.BytesIO(content_bytes), sheet_name=None, header=None, dtype=object, engine="xlrd")
+            except ImportError:
+                raise RuntimeError("Reading .xls files needs the xlrd package: pip install xlrd")
+            for sheet_idx, (name, frame) in enumerate(sheets.items()):
+                rows_data = [["" if pd.isna(c) else str(c) for c in row] for row in frame.itertuples(index=False)]
+                rows_data = [row for row in rows_data if any(row)]
+                sheet_text = f"=== Sheet: {name} ===\n" + "\n".join("\t".join(r) for r in rows_data)
+                total_text.append(sheet_text)
+                pages.append(PageContent(page_number=sheet_idx + 1, text=sheet_text, tables=[TableData(
+                    sheet_or_page=str(name), headers=rows_data[0] if rows_data else [], rows=rows_data[1:], row_count=max(len(rows_data) - 1, 0))]))
+
+        elif ext == ".xlsx":
             # Load workbook with openpyxl
             wb = openpyxl.load_workbook(io.BytesIO(content_bytes), data_only=True)
             sheet_names = wb.sheetnames
@@ -61,17 +75,16 @@ def extract_spreadsheet(content_bytes: bytes, filename: str) -> DocumentParseRes
 
         elif ext == ".csv":
             # Auto-detect delimiter and encoding
-            sample = content_bytes[:8192]
-            encoding = "utf-8"
+            encoding = "utf-8-sig"
             try:
-                sample_text = sample.decode("utf-8")
+                sample_text = content_bytes.decode("utf-8-sig")[:8192]
             except UnicodeDecodeError:
                 encoding = "latin-1"
-                sample_text = sample.decode("latin-1")
+                sample_text = content_bytes[:8192].decode("latin-1")
 
             delimiter = ","
             try:
-                dialect = csv.Sniffer().sniff(sample_text)
+                dialect = csv.Sniffer().sniff(sample_text, delimiters=",;\t|")
                 delimiter = dialect.delimiter
             except Exception:
                 # Fallback delimiter heuristics

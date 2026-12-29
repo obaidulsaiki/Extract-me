@@ -1,47 +1,30 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
-import fs from "fs";
-import path from "path";
-
-const PYTHON_SERVICE_URL = process.env.PYTHON_SERVICE_URL || "http://127.0.0.1:8000";
+import { callBackend, problem, relay, requireUser } from "../../lib/server/backend";
 
 const SAMPLES = [
-  { filename: "pdf_01_clean.pdf", title: "Clean Digital Invoice (PDF)", type: "pdf", desc: "Single-item cloud hosting tax invoice" },
-  { filename: "pdf_02_multi_item.pdf", title: "Multi-Item Invoice (PDF)", type: "pdf", desc: "Hardware and consulting invoice with 3 line items" },
-  { filename: "img_01_restaurant.png", title: "Restaurant Receipt (PNG)", type: "image", desc: "Scanned restaurant bill requiring OCR parsing" },
-  { filename: "sheet_01_transactions.xlsx", title: "Financial Ledger (XLSX)", type: "spreadsheet", desc: "Multi-row ledger of accounts and payments" },
+  { filename: "pdf_02_multi_item.pdf", title: "Invoice with three items" },
+  { filename: "pdf_03_arithmetic_error.pdf", title: "Invoice that does not add up" },
+  { filename: "sheet_05_quarterly_audit.xlsx", title: "Ledger with three sheets" },
+  { filename: "img_01_restaurant.png", title: "Scanned receipt" },
 ];
 
-export async function GET() {
-  return NextResponse.json({ samples: SAMPLES });
+export async function GET(request: NextRequest) {
+  const user = await requireUser(request);
+  return typeof user === "string" ? NextResponse.json({ samples: SAMPLES }) : user;
 }
 
 export async function POST(request: NextRequest) {
-  try {
-    const { filename } = await request.json();
-    const filePath = path.join(process.cwd(), "benchmark_data", filename);
-
-    if (!fs.existsSync(filePath)) {
-      return NextResponse.json({ error: `Sample file ${filename} not found on disk.` }, { status: 404 });
-    }
-
-    const fileBuffer = fs.readFileSync(filePath);
-    const forwardFormData = new FormData();
-    const blob = new Blob([fileBuffer], { type: "application/octet-stream" });
-    forwardFormData.append("file", blob, filename);
-
-    const response = await fetch(`${PYTHON_SERVICE_URL}/api/v1/documents/upload`, {
-      method: "POST",
-      body: forwardFormData,
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      return NextResponse.json({ error: `Upload failed: ${errText}` }, { status: response.status });
-    }
-
-    const data = await response.json();
-    return NextResponse.json(data);
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
-  }
+  const user = await requireUser(request);
+  if (typeof user !== "string") return user;
+  const body = await request.json().catch(() => null);
+  // Only listed files can be opened, so a path cannot escape the samples folder
+  const sample = SAMPLES.find((s) => s.filename === body?.filename);
+  if (!sample) return problem("There is no sample with that name.", 404);
+  const content = await readFile(path.join(process.cwd(), "benchmark_data", sample.filename)).catch(() => null);
+  if (!content) return problem("The sample files are not installed on this server.", 404);
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(content)]), sample.filename);
+  return relay(callBackend("/api/v1/documents/upload", { method: "POST", body: form }));
 }
