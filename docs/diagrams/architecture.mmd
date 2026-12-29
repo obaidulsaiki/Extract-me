@@ -1,0 +1,15 @@
+flowchart TD
+    B[Browser] --> W[Next.js website<br/>sign-in, allow-listed proxy]
+    W -->|API key| S[FastAPI service]
+    S --> Q[Job queue<br/>fixed workers, resumes after restart]
+    Q --> P{File type}
+    P -->|PDF| T[PyMuPDF text with rows kept]
+    P -->|Scan or photo| O[Tesseract or Windows OCR]
+    P -->|XLSX, XLS, CSV| C[Column headings<br/>no AI]
+    T --> X[Split into invoices and chunks]
+    O --> X
+    X --> A[Ollama Qwen 2.5 3B<br/>schema-constrained JSON]
+    A --> G[Keep only values printed in the text<br/>fill gaps with patterns]
+    G --> V[Validation]
+    C --> V
+    V --> D[(SQLite<br/>data, history, full-text index)]

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/logo.svg" width="84" height="84" alt="Extract me logo" />
+  <img src="docs/logo.png" width="84" height="84" alt="Extract me logo" />
 </p>
 
 <h1 align="center">Extract me</h1>
@@ -83,36 +83,17 @@ All settings are listed in [.env.example](.env.example). Known limits: everyone 
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    B[Browser] --> W[Next.js website<br/>sign-in, allow-listed proxy]
-    W -->|API key| S[FastAPI service]
-    S --> Q[Job queue<br/>fixed workers, resumes after restart]
-    Q --> P{File type}
-    P -->|PDF| T[PyMuPDF text with rows kept]
-    P -->|Scan or photo| O[Tesseract or Windows OCR]
-    P -->|XLSX, XLS, CSV| C[Column headings<br/>no AI]
-    T --> X[Split into invoices and chunks]
-    O --> X
-    X --> A[Ollama Qwen 2.5 3B<br/>schema-constrained JSON]
-    A --> G[Keep only values printed in the text<br/>fill gaps with patterns]
-    G --> V[Validation]
-    C --> V
-    V --> D[(SQLite<br/>data, history, full-text index)]
-```
+<img src="docs/diagrams/architecture.png" width="600" alt="Architecture: browser, Next.js website, FastAPI service, job queue, then PDF text, OCR or spreadsheet columns, the local AI model for PDFs and scans, validation, and SQLite" />
+
+Diagram source: [architecture.mmd](docs/diagrams/architecture.mmd)
 
 Design choices: SQLite and an in-process queue keep the system installable without other servers; the local model keeps financial documents private; arithmetic and duplicate checks are plain code, never the model.
 
 ### Database
 
-```mermaid
-erDiagram
-    documents ||--o| document_extractions : has
-    documents ||--o| document_validations : has
-    documents ||--o{ audit_logs : has
-    documents ||--o{ background_jobs : has
-    documents ||--o| documents_fts : "indexed in"
-```
+<img src="docs/diagrams/database.png" width="900" alt="Database: documents linked to document_extractions, document_validations, audit_logs, background_jobs and documents_fts" />
+
+Diagram source: [database.mmd](docs/diagrams/database.mmd)
 
 | Table | Holds |
 | :--- | :--- |

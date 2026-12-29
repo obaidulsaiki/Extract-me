@@ -1,0 +1,6 @@
+erDiagram
+    documents ||--o| document_extractions : has
+    documents ||--o| document_validations : has
+    documents ||--o{ audit_logs : has
+    documents ||--o{ background_jobs : has
+    documents ||--o| documents_fts : "indexed in"
